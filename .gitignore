@@ -1,0 +1,9 @@
+﻿# OS / editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local test / packaging artifacts
+.tmp/
+*.zip
+node_modules/
