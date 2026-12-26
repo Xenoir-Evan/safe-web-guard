@@ -238,7 +238,7 @@
     );
     for (const el of clickCandidates) {
       const text = cleanText(
-        `${el.innerText || el.value || ''} ${el.getAttribute('aria-label') || ''}`,
+        `${el.innerText || el.getAttribute('value') || ''} ${el.getAttribute('aria-label') || ''}`,
         80
       );
       if (!text) continue;

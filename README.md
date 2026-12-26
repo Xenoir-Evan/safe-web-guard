@@ -88,3 +88,10 @@ Chrome 同理：`chrome://extensions/` → 开发者模式 → 加载已解压�
 - 表单字段关键词：`content/scanner.js` 的 `FIELD_PATTERNS`
 - 评分权重与阈值：`scoring.js`
 - 域名规则与高风险后缀：`domain.js`
+
+## 隐私、安全与上架
+
+- 隐私政策：[PRIVACY.md](PRIVACY.md)
+- 安全说明：[SECURITY.md](SECURITY.md)
+- 上架前检查清单：[STORE_CHECKLIST.md](STORE_CHECKLIST.md)
+- 本项目不包含远程代码，不使用 `eval`，默认只在本机分析；主机权限为可选权限，在线补充查询默认关闭。

@@ -167,6 +167,17 @@ function hostOf(url) {
   }
 }
 
+function cleanHostPattern(value) {
+  const host = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
+  if (!host || host.length > 253) return '';
+  if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host)) return '';
+  return host;
+}
+
 function getNet(tabId) {
   if (!netByTab.has(tabId)) {
     netByTab.set(tabId, { hosts: new Map(), totalRequests: 0, errors: 0, startedAt: Date.now() });
@@ -341,7 +352,7 @@ function buildNetworkRules(settings) {
       });
     }
     for (const host of settings.whitelist || []) {
-      const clean = String(host || '').trim().toLowerCase();
+      const clean = cleanHostPattern(host);
       if (!clean) continue;
       rules.push({
         id: id++,
@@ -811,7 +822,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           : String(message.splitDomains || '');
         settings.splitDomains = raw
           .split(/[\n,;]+/)
-          .map((item) => item.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
+          .map((item) => cleanHostPattern(item))
           .filter(Boolean)
           .slice(0, 200);
         await saveSettings(settings);
@@ -832,7 +843,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const raw = String(message.value || '');
         settings.localBlocklist = raw
           .split(/[\n,;]+/)
-          .map((item) => item.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
+          .map((item) => cleanHostPattern(item))
           .filter(Boolean)
           .slice(0, 500);
         await saveSettings(settings);
@@ -914,7 +925,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       case 'SET_WHITELIST': {
         const settings = await getSettings();
-        const host = String(message.host || '').toLowerCase();
+        const host = cleanHostPattern(message.host);
         if (!host) {
           sendResponse({ ok: false });
           return;
