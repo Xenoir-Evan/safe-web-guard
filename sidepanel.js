@@ -1,3 +1,5 @@
+import { resolveLanguage, applyStaticLanguage, localizeFinding } from './i18n.js';
+
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -6,8 +8,18 @@ const state = {
   history: [],
   envReport: null,
   current: null,
-  scanning: false
+  scanning: false,
+  lang: 'zh-CN'
 };
+
+function currentLanguage() {
+  return resolveLanguage(state.settings && state.settings.language, navigator.language);
+}
+
+function applyLanguage() {
+  state.lang = currentLanguage();
+  applyStaticLanguage(state.lang);
+}
 
 const LEVEL_DOT = {
   low: '#2ea44f',
@@ -71,6 +83,7 @@ async function refreshState() {
   state.permissions = res.permissions || {};
   state.history = Array.isArray(res.history) ? res.history : [];
   state.envReport = res.envReport || null;
+  applyLanguage();
 
   const consentView = $('consentView');
   const mainView = $('mainView');
@@ -116,6 +129,10 @@ function syncSettingsUI() {
   if (blockTrackers) blockTrackers.checked = Boolean(state.settings && state.settings.blockTrackers);
   const gpc = $('chk-gpc');
   if (gpc) gpc.checked = !(state.settings && state.settings.sendGPC === false);
+  const warning = $('chk-warning');
+  if (warning) warning.checked = Boolean(state.settings && state.settings.showRiskWarning);
+  const lang = $('sel-language');
+  if (lang) lang.value = (state.settings && state.settings.language) || 'auto';
   updatePrecheckModeBadge();
 }
 
@@ -130,12 +147,12 @@ function renderChips(stats) {
   if (!wrap) return;
   wrap.textContent = '';
   const items = [
-    ['邮箱', stats.emailFields || 0],
-    ['手机号', stats.phoneFields || 0],
-    ['验证码', stats.codeFields || 0],
-    ['外部域名', stats.thirdPartyHostCount ?? 0],
-    ['跟踪脚本', stats.trackerCount || 0],
-    ['网络连接', stats.networkTotal || 0]
+    [state.lang === 'en' ? 'Email' : '邮箱', stats.emailFields || 0],
+    [state.lang === 'en' ? 'Phone' : '手机号', stats.phoneFields || 0],
+    [state.lang === 'en' ? 'Codes' : '验证码', stats.codeFields || 0],
+    [state.lang === 'en' ? 'External domains' : '外部域名', stats.thirdPartyHostCount ?? 0],
+    [state.lang === 'en' ? 'Trackers' : '跟踪脚本', stats.trackerCount || 0],
+    [state.lang === 'en' ? 'Requests' : '网络连接', stats.networkTotal || 0]
   ];
   for (const [label, value] of items) {
     wrap.appendChild(el('span', 'chip', `${label} ${value}`));
@@ -155,10 +172,14 @@ function renderFindings(report) {
     return;
   }
 
-  for (const finding of findings) {
+  for (const rawFinding of findings) {
+    const finding = localizeFinding(state.lang, rawFinding);
     const item = el('div', `finding sev-${finding.severity || 'low'}`);
     const head = el('div', 'finding-head');
-    head.appendChild(el('div', 'finding-title', finding.title || '未命名风险'));
+    const titleWrap = el('div', 'finding-title-wrap');
+    titleWrap.appendChild(el('div', 'finding-title', finding.title || '未命名风险'));
+    if (finding.category) titleWrap.appendChild(el('div', 'finding-category', finding.category));
+    head.appendChild(titleWrap);
     head.appendChild(el('span', `sev-badge ${finding.severity || 'low'}`, finding.severityLabel || '提示'));
     item.appendChild(head);
     if (finding.evidence) item.appendChild(el('div', 'finding-evidence', finding.evidence));
@@ -189,7 +210,9 @@ function renderDimensions(report) {
       el(
         'span',
         'muted',
-        dim.checked === false ? '未查询' : `${dim.percent}% · ${dim.findingCount || 0} 项`
+        dim.checked === false
+          ? '未查询'
+          : `${dim.levelLabel || ''} · ${dim.percent}% · ${dim.findingCount || 0} 项`
       )
     );
     row.appendChild(head);
@@ -199,6 +222,40 @@ function renderDimensions(report) {
     bar.appendChild(fill);
     row.appendChild(bar);
     wrap.appendChild(row);
+  }
+}
+
+function renderTrackers(stats) {
+  const list = $('trackerList');
+  const count = $('trackerCount');
+  if (!list) return;
+  const trackers = Array.isArray(stats && stats.trackers) ? stats.trackers : [];
+  if (count) count.textContent = String(trackers.length);
+  list.textContent = '';
+  if (trackers.length === 0) {
+    list.appendChild(el('div', 'empty-state', '未发现已知第三方追踪器或统计脚本。'));
+    return;
+  }
+  for (const tracker of trackers) {
+    const row = el('div', 'tracker-row');
+    const main = el('div', 'tracker-main');
+    const categoryMap = {
+      '分析统计': 'Analytics',
+      '标签管理': 'Tag manager',
+      '广告': 'Advertising',
+      '社交追踪': 'Social tracking',
+      '行为分析': 'Behavior analytics',
+      '数据平台': 'Data platform',
+      '错误监控': 'Error monitoring',
+      '其他': 'Other'
+    };
+    const category = state.lang === 'en' ? categoryMap[tracker.category] || tracker.category : tracker.category;
+    main.appendChild(el('div', 'tracker-name', `${tracker.name || '未知追踪器'} · ${category || '其他'}`));
+    const hosts = Array.isArray(tracker.hosts) ? tracker.hosts : [];
+    main.appendChild(el('div', 'tracker-hosts', hosts.length ? hosts.join('、') : '未提供域名'));
+    row.appendChild(main);
+    row.appendChild(el('div', 'tracker-count', `${tracker.count || 0} 次`));
+    list.appendChild(row);
   }
 }
 
@@ -239,6 +296,10 @@ function renderIdleResult(result) {
   setBodyLevel('neutral');
   $('gradeLabel').textContent = result && result.skipped ? '已跳过扫描' : '无法扫描';
   $('scoreValue').textContent = '--';
+  if ($('scoreSecurity')) $('scoreSecurity').textContent = '--';
+  if ($('scorePrivacy')) $('scorePrivacy').textContent = '--';
+  if ($('securityScoreLabel')) $('securityScoreLabel').textContent = '—';
+  if ($('privacyScoreLabel')) $('privacyScoreLabel').textContent = '—';
   $('gradeSummary').textContent =
     result && result.reason === 'WHITELIST'
       ? '当前站点在白名单中，未执行扫描。'
@@ -263,8 +324,10 @@ function renderIdleResult(result) {
   if (httpsBtn) httpsBtn.classList.add('hidden');
   renderDimensions({ dimensions: [] });
   renderPositives({ positives: [] });
+  renderTrackers({ trackers: [] });
   renderRiskMarker(null);
   updateWhitelistButton(host);
+  applyLanguage();
   return report;
 }
 
@@ -276,9 +339,15 @@ function renderReport(result) {
   $('gradeLabel').textContent = report.label;
   $('gradeSummary').textContent = report.summary;
   $('scoreValue').textContent = String(report.score);
+  const scores = report.scores || {};
+  if ($('scoreSecurity')) $('scoreSecurity').textContent = String(scores.security ? scores.security.score : '--');
+  if ($('scorePrivacy')) $('scorePrivacy').textContent = String(scores.privacy ? scores.privacy.score : '--');
+  if ($('securityScoreLabel')) $('securityScoreLabel').textContent = scores.security ? scores.security.label : '—';
+  if ($('privacyScoreLabel')) $('privacyScoreLabel').textContent = scores.privacy ? scores.privacy.label : '—';
   renderChips(report.stats || {});
   renderDimensions(report);
   renderPositives(report);
+  renderTrackers(report.stats || {});
   renderRiskMarker(report.score);
   renderFindings(report);
 
@@ -291,6 +360,11 @@ function renderReport(result) {
   const httpsBtn = $('btn-https');
   if (httpsBtn) httpsBtn.classList.toggle('hidden', result.protocol !== 'http:');
   renderEnv(state.envReport);
+  applyLanguage();
+  if (state.lang === 'en' && report.scores && report.scores.security && report.scores.privacy) {
+    const map = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
+    $('gradeSummary').textContent = `Overall risk: ${map[report.level] || report.level}. Security: ${map[report.scores.security.level] || report.scores.security.level}; Privacy: ${map[report.scores.privacy.level] || report.scores.privacy.level}.`;
+  }
 }
 
 function updateWhitelistButton(host) {
@@ -335,6 +409,7 @@ function renderHistory() {
     row.appendChild(el('div', 'history-score', `${item.score ?? '--'}分`));
     list.appendChild(row);
   }
+  applyLanguage();
 }
 
 function renderEnv(report) {
@@ -385,6 +460,14 @@ function renderEnv(report) {
       (state.current.report.findings || []).some((finding) => finding.id === 'webrtc-leak');
     if (leakFinding) {
       grid.appendChild(el('div', 'warn-line', '⚠ 网页可能通过 WebRTC 绕过代理暴露真实 IP'));
+    } else if (state.current && state.current.report && state.current.report.stats && state.current.report.stats.webrtcIpMismatch) {
+      grid.appendChild(
+        el(
+          'div',
+          'muted',
+          'WebRTC 暴露的 IP 与出口 IP 不一致；当前站点未被标记为代理，因此未按代理泄露计分。如果该站点实际走代理，请在设置里把它加入代理域名列表。'
+        )
+      );
     } else {
       grid.appendChild(
         el(
@@ -401,6 +484,7 @@ function renderEnv(report) {
   }
 
   box.appendChild(grid);
+  applyLanguage();
 }
 
 function renderEnvReportFromState() {
@@ -443,7 +527,12 @@ function renderPrecheckReport(report, cached = false) {
   score.style.color = accent;
   top.appendChild(score);
   hero.appendChild(top);
-  hero.appendChild(el('div', 'precheck-summary', report.summary || ''));
+  const precheckLabelEn = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
+  const precheckSummary =
+    state.lang === 'en'
+      ? `Overall risk: ${precheckLabelEn[report.level] || report.level} (${report.score ?? '--'}). This is a local risk hint, not a security certification.`
+      : report.summary || '';
+  hero.appendChild(el('div', 'precheck-summary', precheckSummary));
   if (cached) hero.appendChild(el('div', 'muted', '结果来自本机缓存，24 小时内有效。'));
   box.appendChild(hero);
 
@@ -522,7 +611,8 @@ function renderPrecheckReport(report, cached = false) {
   if (findings.length === 0) {
     findingsWrap.appendChild(el('div', 'empty-state', '本机规则没有发现明显风险特征。'));
   } else {
-    for (const finding of findings) {
+    for (const rawFinding of findings) {
+      const finding = localizeFinding(state.lang, rawFinding);
       const item = el('div', `finding sev-${finding.severity || 'low'}`);
       const head = el('div', 'finding-head');
       head.appendChild(el('div', 'finding-title', finding.title || '未命名风险'));
@@ -539,6 +629,7 @@ function renderPrecheckReport(report, cached = false) {
     }
   }
   box.appendChild(findingsWrap);
+  applyLanguage();
 }
 
 async function onPrecheckClick() {
@@ -700,6 +791,50 @@ async function onClearHistory() {
   } catch (_) {
     showToast('清空失败');
   }
+}
+
+function onReportFalsePositiveClick() {
+  const current = state.current;
+  if (!current || !current.report) {
+    showToast('先扫描当前页面，再报告误报或建议');
+    return;
+  }
+  const host = current.host || 'unknown';
+  const report = current.report;
+  let version = 'unknown';
+  try {
+    version = chrome.runtime.getManifest().version;
+  } catch (_) {
+    /* ignore */
+  }
+  const scores = report.scores || {};
+  const findingLines = (report.findings || [])
+    .slice(0, 8)
+    .map((finding) => `- ${finding.title || finding.id || 'finding'} (${finding.id || 'unknown'})`)
+    .join('\n');
+  const title = `[False positive] ${host} (v${version})`;
+  const body = [
+    '### 环境',
+    `- 扩展版本：v${version}`,
+    `- 页面主机：${host}`,
+    `- 综合分：${report.score ?? '--'}（${report.label || '未知'}）`,
+    `- 安全风险分：${scores.security ? scores.security.score : '--'}（${scores.security ? scores.security.label : '未知'}）`,
+    `- 隐私暴露分：${scores.privacy ? scores.privacy.score : '--'}（${scores.privacy ? scores.privacy.label : '未知'}）`,
+    '',
+    '### 误报或建议',
+    '请描述哪一项判断不准确、你期望的结果是什么：',
+    '',
+    '### 本页检测项',
+    findingLines || '- 无',
+    '',
+    '> 此 Issue 由用户手动提交；扩展不会自动上传页面内容、完整 URL 或输入内容。'
+  ].join('\n');
+  const url =
+    'https://github.com/Xenoir-Evan/safe-web-guard/issues/new?title=' +
+    encodeURIComponent(title) +
+    '&body=' +
+    encodeURIComponent(body);
+  chrome.tabs.create({ url }).catch(() => {});
 }
 
 async function onForget() {
@@ -924,6 +1059,7 @@ function bindEvents() {
   bind('btn-https', 'click', onHttpsUpgradeClick);
   bind('btn-speed', 'click', onSpeedTestClick);
   bind('btn-forget', 'click', onForget);
+  bind('btn-report', 'click', onReportFalsePositiveClick);
 
   const auto = $('chk-autoscan');
   if (auto) {
@@ -993,6 +1129,40 @@ function bindEvents() {
         const res = await send({ type: 'SET_GPC', value });
         if (res && res.settings) state.settings = res.settings;
         showToast(value ? '已开启 GPC 隐私信号' : '已关闭 GPC 隐私信号');
+      } catch (_) {
+        showToast('设置失败');
+      }
+    });
+  }
+
+  const warning = $('chk-warning');
+  if (warning) {
+    warning.addEventListener('change', async () => {
+      const value = Boolean(warning.checked);
+      try {
+        const res = await send({ type: 'SET_SHOW_WARNING', value });
+        if (res && res.settings) state.settings = res.settings;
+        showToast(value ? '已开启高风险警告页' : '已关闭高风险警告页');
+      } catch (_) {
+        showToast('设置失败');
+      }
+    });
+  }
+
+  const languageSelect = $('sel-language');
+  if (languageSelect) {
+    languageSelect.addEventListener('change', async () => {
+      try {
+        const res = await send({ type: 'SET_LANGUAGE', value: languageSelect.value });
+        if (res && res.settings) {
+          state.settings = res.settings;
+          state.lang = currentLanguage();
+        }
+        applyLanguage();
+        renderResult(state.current);
+        renderHistory();
+        renderEnv(state.envReport);
+        showToast(state.lang === 'en' ? 'Language saved' : '界面语言已保存');
       } catch (_) {
         showToast('设置失败');
       }
@@ -1073,6 +1243,18 @@ function bindEvents() {
 }
 
 bindEvents();
+try {
+  send({ type: 'PANEL_OPEN' });
+} catch (_) {
+  /* ignore */
+}
+window.addEventListener('pagehide', () => {
+  try {
+    send({ type: 'PANEL_CLOSED' });
+  } catch (_) {
+    /* ignore */
+  }
+});
 refreshState().catch((error) => {
   setConsentStatus(`初始化失败：${error && error.message ? error.message : error}`, true);
 });

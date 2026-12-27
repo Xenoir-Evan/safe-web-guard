@@ -1,43 +1,11 @@
-import { LEVELS, matchTracker } from './rules.js';
-
-// 本机分流规则中会走代理的常见站点；未命中的站点视为直连，
-// WebRTC 显示本机公网 IP 属于正常现象，不计作代理泄露。
-const COMMON_PROXIED_DOMAINS = [
-  'x.com', 'twitter.com', 'twimg.com', 't.co', 'twttr.com',
-  'whatsapp.com', 'whatsapp.net', 'wa.me', 'whatsapp.org',
-  'ippure.com', 'ipapi.co', 'ipinfo.io', 'ipapi.com', 'ipify.org',
-  'api.ipify.org', 'myip.ipip.net', 'icanhazip.com', 'checkip.amazonaws.com', 'ip6.me',
-  'code.nurs-bot.top', 'grok.com', 'x.ai', 'accounts.x.ai',
-  '5sim.net', 'lichess.org', 'midishow.com', 'digitalplat.org',
-  'instagram.com', 'cdninstagram.com', 'fbcdn.net', 'facebook.com', 'fbsbx.com',
-  'cloudflare.com', 'dash.cloudflare.com', 'cfapi.net', 'iam.cfapi.net',
-  'cloudflareaccess.com', 'cloudflareclient.com', 'cloudflareinsights.com',
-  'chatgpt.com', 'chat.com', 'openai.com', 'openai.org', 'sora.com',
-  'oaistatic.com', 'oaiusercontent.com',
-  'google.com', 'google.cn', 'google.com.hk', 'google.com.tw', 'google.co.jp',
-  'google.co.uk', 'google.com.sg', 'googleapis.com', 'gstatic.com',
-  'googleusercontent.com', 'gmail.com', 'googlemail.com', 'gemini.google',
-  'deepmind.google', 'deepmind.com', 'labs.google', 'blog.google', 'ai.google',
-  'research.google', 'notebooklm.google', 'grow.google', 'ads.google', 'google.dev',
-  'googlesource.com', 'googlecode.com', 'googleblog.com', 'g.co', 'goo.gl',
-  'withgoogle.com', 'chromium.org', 'chrome.com', 'android.com',
-  'youtube.com', 'youtu.be', 'yt.be', 'ytimg.com', 'googlevideo.com', 'ggpht.com',
-  'google.de', 'github.com', 'githubusercontent.com', 'githubassets.com',
-  'github.io', 'microsoftedge.microsoft.com', 'link.google',
-  'telegram.org', 't.me', 'telegra.ph',
-  'discord.com', 'discordapp.com', 'discord.gg',
-  'reddit.com', 'redd.it', 'redditmedia.com', 'redditstatic.com',
-  'netflix.com', 'spotify.com', 'twitch.tv', 'wikipedia.org', 'wikimedia.org',
-  'proton.me', 'protonmail.com', 'protonvpn.com',
-  'pixiv.net', 'pornhub.com', 'xvideos.com', 'xhamster.com'
-];
+import { LEVELS, matchTracker, TRACKER_CATEGORIES } from './rules.js';
 
 function matchesDomains(host, domains) {
   if (!host || !Array.isArray(domains) || domains.length === 0) return false;
   return domains.some((domain) => host === domain || host.endsWith('.' + domain));
 }
 
-function isLikelyProxiedSite(host, settings = {}) {
+export function isLikelyProxiedSite(host, settings = {}) {
   const h = String(host || '').toLowerCase();
   if (!h) return false;
   const mode = settings.proxyMode || 'auto';
@@ -50,10 +18,9 @@ function isLikelyProxiedSite(host, settings = {}) {
       if (cleaned) custom.push(cleaned);
     }
   }
-  if (mode === 'split') {
-    return matchesDomains(h, custom.length > 0 ? custom : COMMON_PROXIED_DOMAINS);
-  }
-  return matchesDomains(h, custom) || matchesDomains(h, COMMON_PROXIED_DOMAINS);
+  // auto 模式只使用用户明确填写的代理域名，不内置任何站点名单，
+  // 避免对直连站点或不同用户的代理配置产生误判。
+  return matchesDomains(h, custom);
 }
 
 const SEVERITY_LABEL = {
@@ -66,14 +33,33 @@ const SEVERITY_LABEL = {
 const SEVERITY_ORDER = { critical: 4, high: 3, medium: 2, low: 1 };
 
 const DIMENSION_DEFS = [
-  { id: 'identity', label: '表单隐私', categories: ['身份信息', '账号凭据', '账号登录'] },
-  { id: 'transport', label: '传输安全', categories: ['传输安全', '表单去向'] },
-  { id: 'thirdparty', label: '第三方资源', categories: ['第三方资源', '第三方追踪', '网络请求'] },
-  { id: 'network', label: '网络环境', categories: ['本机环境', '网络环境'] },
-  { id: 'domain', label: '域名背景', categories: ['域名背景'] }
+  { id: 'identity', label: '表单隐私', group: 'privacy', categories: ['身份信息', '账号凭据', '账号登录'] },
+  { id: 'transport', label: '传输安全', group: 'security', categories: ['传输安全', '表单去向'] },
+  { id: 'thirdparty', label: '第三方资源', group: 'privacy', categories: ['第三方资源', '第三方追踪', '网络请求'] },
+  { id: 'network', label: '网络环境', group: 'security', categories: ['本机环境', '网络环境'] },
+  { id: 'domain', label: '域名背景', group: 'security', categories: ['域名背景'] }
 ];
 
 const DIMENSION_SEVERITY_POINTS = { low: 4, medium: 10, high: 20, critical: 35 };
+const SECURITY_CATEGORIES = new Set(['传输安全', '表单去向', '网络环境', '域名背景']);
+
+function levelForScore(value, forceCritical = false) {
+  let num = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  let key = num >= 70 ? 'critical' : num >= 45 ? 'high' : num >= 20 ? 'medium' : 'low';
+  if (forceCritical) {
+    key = 'critical';
+    num = Math.max(num, 70);
+  }
+  const meta = LEVELS[key];
+  return {
+    score: num,
+    level: key,
+    label: meta.label,
+    color: meta.color,
+    hex: meta.hex,
+    advice: meta.advice
+  };
+}
 
 export function evaluateScan(scan = {}, net = null, env = null, settings = {}, domainReport = null) {
   let score = 0;
@@ -127,43 +113,43 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
   }
 
   if ((counts.email || 0) > 0) {
-    score += 10;
+    score += 3;
     add(
       'email-form',
-      'medium',
+      'low',
       '身份信息',
-      '页面要求填写邮箱',
+      '页面包含邮箱输入框',
       `检测到 ${counts.email} 个邮箱输入字段（只检测字段结构，未读取已输入内容）。`,
       '非必要不填写真实邮箱；重要网站尽量使用独立邮箱或别名，不要所有网站共用一个邮箱。'
     );
   }
 
   if ((counts.phone || 0) > 0) {
-    score += 12;
+    score += 4;
     add(
       'phone-form',
-      'medium',
+      'low',
       '身份信息',
-      '页面要求填写手机号',
+      '页面包含手机号输入框',
       `检测到 ${counts.phone} 个手机号/电话输入字段（未读取输入内容）。`,
       '非必要不填写真实手机号；不同网站尽量使用不同号码，避免所有账号共用同一个号码。'
     );
   }
 
   if ((counts.code || 0) > 0) {
-    score += 6;
+    score += 3;
     add(
       'verification-code-form',
-      'medium',
+      'low',
       '身份信息',
-      '页面要求填写验证码',
+      '页面包含验证码输入框',
       `检测到 ${counts.code} 个验证码输入字段。`,
       '只向正在访问且确认可信的网站提供验证码；不要向电话、聊天消息或陌生页面转述验证码。'
     );
   }
 
   if ((counts.password || 0) > 0) {
-    score += 6;
+    score += 2;
     add(
       'password-form',
       'low',
@@ -262,7 +248,9 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
   function collectTracker(host, count) {
     const name = matchTracker(host);
     if (!name) return;
-    const item = trackerMap.get(name) || { name, hosts: new Set(), count: 0 };
+    const item =
+      trackerMap.get(name) ||
+      { name, category: TRACKER_CATEGORIES[name] || '其他', hosts: new Set(), count: 0 };
     item.hosts.add(host);
     item.count += Number(count) || 1;
     trackerMap.set(name, item);
@@ -272,6 +260,7 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
 
   const trackers = [...trackerMap.values()].map((item) => ({
     name: item.name,
+    category: item.category,
     hosts: [...item.hosts],
     count: item.count
   }));
@@ -317,8 +306,11 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
   }
 
   const proxiedSite = isLikelyProxiedSite(scan.host, settings);
+  const proxyMode = settings.proxyMode || 'auto';
+  const proxyLeakRelevant = Boolean(env && env.checkedAt && env.leak && proxiedSite && proxyMode !== 'direct');
+  const webrtcIpMismatch = Boolean(env && env.checkedAt && env.leak && !proxiedSite && proxyMode !== 'direct');
   if (env && env.checkedAt) {
-    if (env.leak && proxiedSite) {
+    if (proxyLeakRelevant) {
       score += 25;
       add(
         'webrtc-leak',
@@ -354,10 +346,12 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
   if (mixedCount === 0) positives.push('未发现 HTTPS 页面加载 HTTP 资源');
   if (trackers.length === 0 && thirdPartyHostCount === 0) positives.push('未发现已知追踪器或额外第三方域名');
   if (env && env.checkedAt) {
-    if (env.leak && proxiedSite) {
+    if (proxyLeakRelevant) {
       /* WebRTC 泄露会在 findings 中说明 */
     } else if (proxiedSite) {
       positives.push('未发现 WebRTC 绕过代理泄露真实 IP');
+    } else if (webrtcIpMismatch) {
+      positives.push('当前站点未被标记为代理，WebRTC 地址差异未按代理泄露计分');
     } else {
       positives.push('当前站点按直连处理，WebRTC 不参与代理泄露判定');
     }
@@ -385,12 +379,25 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
     if (domainReport.level === 'critical') critical = true;
   }
 
-  score = Math.max(0, Math.min(100, Math.round(score)));
-  let level = score >= 70 ? 'critical' : score >= 45 ? 'high' : score >= 20 ? 'medium' : 'low';
-  if (critical) {
-    level = 'critical';
-    score = Math.max(score, 70);
+  // 把“安全风险”和“隐私暴露”拆成两条独立评分，避免普通登录/注册表单
+  // 把整页风险分推高；总分取两者较高值，严重规则仍强制为 critical。
+  const securityFindings = findings.filter((finding) => SECURITY_CATEGORIES.has(finding.category));
+  const privacyFindings = findings.filter((finding) => !SECURITY_CATEGORIES.has(finding.category));
+  let securityScore = securityFindings.reduce(
+    (sum, finding) => sum + (DIMENSION_SEVERITY_POINTS[finding.severity] || 0),
+    0
+  );
+  let privacyScore = privacyFindings.reduce(
+    (sum, finding) => sum + (DIMENSION_SEVERITY_POINTS[finding.severity] || 0),
+    0
+  );
+  if (domainReportMerged) {
+    securityScore += Math.min(25, Math.round((Number(domainReportMerged.score) || 0) * 0.25));
   }
+  const securityInfo = levelForScore(securityScore, critical);
+  const privacyInfo = levelForScore(privacyScore, false);
+  const overallInfo = levelForScore(Math.max(securityInfo.score, privacyInfo.score), critical);
+  const level = overallInfo.level;
 
   findings.sort((a, b) => (SEVERITY_ORDER[b.severity] || 0) - (SEVERITY_ORDER[a.severity] || 0));
 
@@ -409,15 +416,17 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
     return {
       id: def.id,
       label: def.label,
+      group: def.group,
       percent,
       level: dimensionLevel,
+      levelLabel: LEVELS[dimensionLevel].label,
       checked: def.id === 'domain' ? Boolean(domainReportMerged) : true,
       findingCount: related.length
     };
   });
 
   const meta = LEVELS[level];
-  const summary =
+  const summaryBase =
     findings.length === 0
       ? '未发现明显的敏感表单、第三方追踪或传输风险特征。'
       : level === 'low'
@@ -427,15 +436,21 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
           : level === 'high'
             ? '存在较高风险特征，建议减少敏感信息提交或更换访问方式。'
             : '存在严重风险特征，建议立即停止提交敏感信息并处理。';
+  const summary = `${summaryBase} 安全风险：${securityInfo.label}，隐私暴露：${privacyInfo.label}。`;
 
   return {
-    score,
+    score: overallInfo.score,
     level,
     label: meta.label,
     color: meta.color,
     hex: meta.hex,
     advice: meta.advice,
     summary,
+    scores: {
+      overall: overallInfo,
+      security: securityInfo,
+      privacy: privacyInfo
+    },
     findings,
     positives: positives.slice(0, 14),
     dimensions,
@@ -463,7 +478,9 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
       imeUsed,
       envChecked: Boolean(env && env.checkedAt),
       proxiedSite,
-      webrtcLeakRelevant: Boolean(env && env.checkedAt && env.leak && proxiedSite)
+      proxyMode,
+      webrtcLeakRelevant: proxyLeakRelevant,
+      webrtcIpMismatch
     },
     generatedAt: Date.now()
   };

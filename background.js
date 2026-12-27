@@ -12,12 +12,16 @@ const DEFAULT_SETTINGS = {
   localBlocklist: [],
   blockTrackers: false,
   sendGPC: true,
-  whitelist: []
+  whitelist: [],
+  showRiskWarning: false,
+  language: 'auto'
 };
 
 const netByTab = new Map();
 const latestByTab = new Map();
 const scanTimers = new Map();
+const warningDismissedByTab = new Set();
+let panelOpen = false;
 let webRequestReady = false;
 
 async function getSettings() {
@@ -190,6 +194,8 @@ function onBeforeRequest(details) {
   const host = hostOf(details.url);
   if (!host) return;
   const net = getNet(details.tabId);
+  if (net.totalRequests >= 5000) return;
+  if (!net.hosts.has(host) && net.hosts.size >= 120) return;
   net.totalRequests += 1;
   net.hosts.set(host, (net.hosts.get(host) || 0) + 1);
 }
@@ -277,6 +283,34 @@ async function injectWebrtcGuard(tabId) {
     });
   } catch (_) {
     /* page may be restricted */
+  }
+}
+
+async function showRiskWarning(tabId, result) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['content/warning.js']
+    });
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'SAFE_WEB_WARNING',
+      data: {
+        host: result.host || '',
+        title: result.title || '',
+        score: result.report.score,
+        level: result.report.level,
+        label: result.report.label,
+        summary: result.report.summary,
+        findings: (result.report.findings || []).slice(0, 4).map((finding) => ({
+          title: finding.title,
+          severity: finding.severity,
+          severityLabel: finding.severityLabel,
+          advice: finding.advice
+        }))
+      }
+    });
+  } catch (_) {
+    /* restricted pages, or page changed before warning */
   }
 }
 
@@ -626,6 +660,14 @@ async function scanTab(tabId, options = {}) {
     net: { totalRequests: net.totalRequests, hostCount: net.hosts.length }
   };
 
+  if (
+    settings.showRiskWarning &&
+    !warningDismissedByTab.has(tabId) &&
+    (report.level === 'high' || report.level === 'critical')
+  ) {
+    await showRiskWarning(tabId, result);
+  }
+
   latestByTab.set(tabId, result);
   if (!options.silentHistory) await pushHistory(result);
   broadcast({ type: 'SCAN_UPDATED', result });
@@ -638,6 +680,7 @@ function scheduleScan(tabId, delay = 600) {
     scanTimers.delete(tabId);
     const settings = await getSettings();
     if (!settings.consent || !settings.autoScan) return;
+    if (!panelOpen) return;
     try {
       const tab = await chrome.tabs.get(tabId);
       if (!tab.active) return;
@@ -661,11 +704,13 @@ async function scheduleActiveScan() {
 chrome.tabs.onActivated.addListener(({ tabId }) => scheduleScan(tabId));
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) netByTab.delete(tabId);
+  if (changeInfo.url) warningDismissedByTab.delete(tabId);
   if (changeInfo.status === 'complete' || changeInfo.url) scheduleScan(tabId);
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   netByTab.delete(tabId);
   latestByTab.delete(tabId);
+  warningDismissedByTab.delete(tabId);
   if (scanTimers.has(tabId)) {
     clearTimeout(scanTimers.get(tabId));
     scanTimers.delete(tabId);
@@ -701,6 +746,57 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           await injectWebrtcGuardIntoActiveTab();
         }
         sendResponse({ ok: true });
+        return;
+      }
+
+      case 'PANEL_OPEN': {
+        panelOpen = true;
+        sendResponse({ ok: true });
+        return;
+      }
+
+      case 'PANEL_CLOSED': {
+        panelOpen = false;
+        sendResponse({ ok: true });
+        return;
+      }
+
+      case 'DISMISS_WARNING': {
+        if (sender && sender.tab && sender.tab.id) warningDismissedByTab.add(sender.tab.id);
+        sendResponse({ ok: true });
+        return;
+      }
+
+      case 'TRUST_SITE': {
+        const settings = await getSettings();
+        const host = cleanHostPattern(message.host);
+        if (!host) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const set = new Set(settings.whitelist || []);
+        set.add(host);
+        settings.whitelist = [...set];
+        await saveSettings(settings);
+        await syncNetworkRules(settings);
+        sendResponse({ ok: true, settings });
+        return;
+      }
+
+      case 'SET_SHOW_WARNING': {
+        const settings = await getSettings();
+        settings.showRiskWarning = Boolean(message.value);
+        await saveSettings(settings);
+        if (settings.showRiskWarning) await scheduleActiveScan();
+        sendResponse({ ok: true, settings });
+        return;
+      }
+
+      case 'SET_LANGUAGE': {
+        const settings = await getSettings();
+        settings.language = ['auto', 'zh-CN', 'en'].includes(message.value) ? message.value : 'auto';
+        await saveSettings(settings);
+        sendResponse({ ok: true, settings });
         return;
       }
 

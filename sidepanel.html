@@ -77,9 +77,21 @@
                 <div id="gradeLabel" class="grade-label">等待扫描</div>
                 <div id="gradeSummary" class="grade-summary">检查当前网页的安全与隐私特征。</div>
               </div>
-              <div class="score-wrap">
-                <div id="scoreValue" class="score-value">--</div>
-                <div class="score-unit">风险分</div>
+              <div class="score-grid">
+                <div class="score-wrap score-overall">
+                  <div id="scoreValue" class="score-value">--</div>
+                  <div class="score-unit">综合风险</div>
+                </div>
+                <div class="score-wrap">
+                  <div id="scoreSecurity" class="score-value score-small">--</div>
+                  <div class="score-unit">安全风险</div>
+                  <div id="securityScoreLabel" class="score-label">—</div>
+                </div>
+                <div class="score-wrap">
+                  <div id="scorePrivacy" class="score-value score-small">--</div>
+                  <div class="score-unit">隐私暴露</div>
+                  <div id="privacyScoreLabel" class="score-label">—</div>
+                </div>
               </div>
             </div>
             <div class="chips" id="statChips">
@@ -109,6 +121,16 @@
             </div>
           </section>
 
+          <section class="card tracker-card">
+            <div class="card-head">
+              <h2>第三方追踪器清单</h2>
+              <span id="trackerCount" class="count-badge">0</span>
+            </div>
+            <div id="trackerList" class="tracker-list">
+              <div class="empty-state">扫描后显示追踪器名称、类别、域名和请求次数。</div>
+            </div>
+          </section>
+
           <section class="card">
             <div class="card-head">
               <h2>没发现的问题</h2>
@@ -122,7 +144,10 @@
           <section class="card">
             <div class="card-head">
               <h2>发现的风险</h2>
-              <span id="findingCount" class="count-badge">0</span>
+              <div class="card-actions">
+                <span id="findingCount" class="count-badge">0</span>
+                <button id="btn-report" class="text-btn" type="button">报告误报</button>
+              </div>
             </div>
             <div id="findingsList" class="findings-list">
               <div class="empty-state">还没有扫描结果。</div>
@@ -165,11 +190,11 @@
           <details class="card score-explain">
             <summary>分数怎么算的</summary>
             <div class="explain-body">
-              <p>总分 0–100，由本机规则按五类问题累计：会不会要求填写敏感信息、传输是否加密、加载了哪些外部资源与跟踪脚本、网络环境是否暴露真实 IP、域名本身有没有明显风险。</p>
+              <p>分数 0–100 拆成两条：安全风险（传输、表单去向、网络环境、域名）和隐私暴露（表单、第三方资源、追踪器、网络请求、本机环境）；综合风险取两者较高值。普通邮箱/手机号/验证码表单只作为低权重隐私提示，不再单独把整页推成中高风险。</p>
               <ul>
                 <li>绿：0–19 分，低风险；黄：20–44 分，中风险；红：45–69 分，高风险；紫：70 分以上，或命中严重规则。</li>
                 <li>邮箱、手机号、验证码、密码输入框只看“页面有没有这些框”，不会读取你已经输入的内容。</li>
-                <li>WebRTC 只在当前网站被判断为走代理时检查；直连网站显示本机公网 IP 是正常的。</li>
+                <li>WebRTC 只在当前网站被用户标记为代理、或选择了全局代理时按泄露计分；插件不内置任何站点名单。</li>
                 <li>域名背景默认只查本机规则；开启“在线补充查询”后，才会把主域名发给公共注册信息、公开安全记录和证书查询服务，不会发送完整网址、路径或你输入的内容。</li>
                 <li>隐藏的脚本行为或网站后续变化不一定能发现，结果只是风险提醒，不是安全担保。</li>
               </ul>
@@ -201,6 +226,14 @@
         <details class="card settings-card">
           <summary>设置</summary>
           <div class="settings-body">
+            <div class="setting-block">
+              <label for="sel-language"><strong>界面语言</strong></label>
+              <select id="sel-language">
+                <option value="auto">跟随浏览器 / System</option>
+                <option value="zh-CN">中文（简体）</option>
+                <option value="en">English</option>
+              </select>
+            </div>
             <label class="check-row">
               <input id="chk-autoscan" type="checkbox" checked />
               <span>
@@ -229,20 +262,27 @@
                 <small>在请求中加入 Sec-GPC: 1 请求头，表达隐私偏好；部分网站会忽略，不能保证一定生效。</small>
               </span>
             </label>
+            <label class="check-row">
+              <input id="chk-warning" type="checkbox" />
+              <span>
+                <strong>高风险站点显示警告页（可选）</strong>
+                <small>默认关闭。开启后，本机规则判为高风险或严重的页面会显示警告层；可返回、仅本次继续，或加入受信任白名单。</small>
+              </span>
+            </label>
             <div class="setting-block">
               <label for="sel-proxy-mode"><strong>当前网站是否经过代理</strong></label>
               <select id="sel-proxy-mode">
-                <option value="auto">自动判断：常见境外网站按代理处理，其他按直连处理</option>
+                <option value="auto">自动判断：只按下面填写的代理域名判断</option>
                 <option value="global">全部走代理（全局 VPN / TUN）</option>
                 <option value="split">按下面的列表走代理</option>
                 <option value="direct">全部直连（不检查代理泄露）</option>
               </select>
-              <small>只用来判断当前网站是否经过代理，避免把直连网站误报成泄露；不会修改系统代理或 VPN 设置。</small>
+              <small>不再内置任何站点名单。自动/按列表模式只使用下面填写的域名；不填写时不会把 WebRTC 地址差异当作代理泄露。不会修改系统代理或 VPN 设置。</small>
             </div>
             <div class="setting-block">
               <label for="input-split-domains"><strong>走代理的网站列表（可选）</strong></label>
               <textarea id="input-split-domains" rows="3" placeholder="每行一个域名，例如：google.com"></textarea>
-              <small>选“按下面的列表走代理”时，只把这里列出的域名当作走代理；选“自动判断”时，这些域名也会一起算进去。</small>
+              <small>选“按下面的列表走代理”时，只把这里列出的域名当作走代理；选“自动判断”时，也只用这里列出的域名。</small>
             </div>
             <button id="btn-save-proxy" class="small-btn" type="button">保存网络设置</button>
             <label class="check-row">

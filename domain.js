@@ -15,6 +15,14 @@ const RISKY_TLDS = new Set([
   'science', 'racing', 'accountant', 'trade', 'webcam', 'zip', 'mov'
 ]);
 
+const SHORTENERS = new Set([
+  'bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'is.gd', 'ow.ly', 'cutt.ly',
+  'shorturl.at', 'rebrand.ly', 'lnkd.in', 'rb.gy', 's.id', 't.cn', 'url.cn',
+  'dwz.cn', 'w.url.cn', 'suo.im', 'urlshortener.com', 'tiny.cc', 'buff.ly'
+]);
+
+const DEFAULT_PORTS = { 'http:': '80', 'https:': '443' };
+
 const BRAND_OFFICIAL = {
   paypal: 'paypal.com',
   apple: 'apple.com',
@@ -95,13 +103,24 @@ export function normalizeTarget(raw) {
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
   if (!host || host.length > 253) return { ok: false, error: '域名无效' };
   const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':');
+  const port = url.port || '';
+  const defaultPort = DEFAULT_PORTS[url.protocol] || '';
+  const unusualPort = Boolean(port && port !== defaultPort);
+  const hasUserInfo = Boolean(url.username || url.password || /@/.test(text.split(/[/?#]/)[2] || ''));
+  const isPunycode = host.startsWith('xn--') || /(^|\.)xn--/.test(host);
+  const shortener = [...SHORTENERS].some((domain) => host === domain || host.endsWith('.' + domain));
   return {
     ok: true,
     url: url.href,
+    raw: text,
     host,
     rootDomain: getRootDomain(host),
     protocol: url.protocol,
-    port: url.port || '',
+    port,
+    unusualPort,
+    hasUserInfo,
+    isPunycode,
+    shortener,
     isIp
   };
 }
@@ -285,7 +304,7 @@ export async function buildDomainReport(input, settings = {}, options = {}) {
     findings.push(makeFinding(id, severity, title, evidence, advice));
   };
 
-  const { host, rootDomain, protocol, isIp } = target;
+  const { host, rootDomain, protocol, isIp, unusualPort, hasUserInfo, isPunycode, shortener } = target;
 
   if (protocol === 'https:') {
     positives.push('目标地址使用 HTTPS');
@@ -299,9 +318,24 @@ export async function buildDomainReport(input, settings = {}, options = {}) {
     add('ip-literal', 'medium', '直接使用 IP 地址', '目标是 IP 地址，无法通过域名注册信息核对站点归属。', '确认该 IP 属于可信服务，不要在不熟悉的 IP 页面输入敏感信息。');
   }
 
-  if (host.startsWith('xn--') || /[^\x00-\x7f]/.test(host)) {
+  if (hasUserInfo) {
+    score += 18;
+    add('userinfo-obfuscation', 'high', 'URL 含 @ 混淆', `地址中的 @ 前内容可能是伪装：${target.raw ? target.raw.slice(0, 120) : '已隐藏'}。`, '不要被 @ 前的品牌名误导；只认真实域名（@ 后面的主机名），并核对是否为官方地址。');
+  }
+
+  if (unusualPort) {
     score += 8;
-    add('punycode', 'medium', '国际化/编码域名', '域名包含 punycode 或非 ASCII 字符，可能被用于同形字仿冒。', '仔细核对显示域名和实际拼写，确认是否为官方网站。');
+    add('unusual-port', 'medium', '使用非标准端口', `目标使用端口 ${target.port}，不是 ${protocol === 'https:' ? '443' : '80'}。`, '确认该服务确实需要这个端口；不要在不熟悉的非标准端口页面输入账号或支付信息。');
+  }
+
+  if (shortener) {
+    score += 12;
+    add('shortener', 'medium', '短链接可能隐藏真实目标', `目标域名属于常见短链接服务：${rootDomain}。`, '短链接可能跳转到未知网站；先在本地或官方渠道确认最终域名，再决定是否登录、下载或授权。');
+  }
+
+  if (isPunycode || /[^\x00-\x7f]/.test(host) || /[^\x00-\x7f]/.test(target.raw || '')) {
+    score += 8;
+    add('punycode', 'medium', '国际化/编码域名', `域名包含 punycode 或非 ASCII 字符${isPunycode ? '（xn-- 编码）' : ''}，可能被用于同形字仿冒。`, '仔细核对浏览器地址栏显示的实际域名和拼写，确认是否为官方网站。');
   }
 
   const hyphenCount = (host.match(/-/g) || []).length;

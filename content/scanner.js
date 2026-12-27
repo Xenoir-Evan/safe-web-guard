@@ -58,6 +58,11 @@
     'video[src]',
     'audio[src]'
   ].join(',');
+  const MAX_INPUTS = 200;
+  const MAX_FORMS = 30;
+  const MAX_LOGIN_CANDIDATES = 300;
+  const MAX_RESOURCES = 500;
+  const MAX_THIRD_PARTY_HOSTS = 40;
 
   const ACTIVE_LINK_RELS = new Set([
     'stylesheet',
@@ -185,7 +190,7 @@
 
     const fields = [];
     const counts = { email: 0, phone: 0, code: 0, password: 0, username: 0 };
-    const allInputs = [...document.querySelectorAll('input, textarea, select')];
+    const allInputs = [...document.querySelectorAll('input, textarea, select')].slice(0, MAX_INPUTS);
 
     for (const el of allInputs) {
       const category = classifyField(el);
@@ -202,7 +207,7 @@
 
     const forms = [];
     let formIndex = 0;
-    for (const form of document.forms) {
+    for (const form of [...document.forms].slice(0, MAX_FORMS)) {
       const formFields = [...form.querySelectorAll('input, textarea, select')]
         .map((el) => classifyField(el))
         .filter(Boolean);
@@ -233,9 +238,9 @@
 
     const loginMatches = [];
     const seenLoginNames = new Set();
-    const clickCandidates = document.querySelectorAll(
+    const clickCandidates = [...document.querySelectorAll(
       'button, a, [role="button"], input[type="submit"], input[type="button"]'
-    );
+    )].slice(0, MAX_LOGIN_CANDIDATES);
     for (const el of clickCandidates) {
       const text = cleanText(
         `${el.innerText || el.getAttribute('value') || ''} ${el.getAttribute('aria-label') || ''}`,
@@ -298,7 +303,7 @@
         resourceHosts.set(resourceHost, item);
       }
 
-      if (totalResources >= 500) break;
+      if (totalResources >= MAX_RESOURCES) break;
     }
 
     const thirdPartyHosts = [...resourceHosts.entries()]
@@ -309,7 +314,7 @@
         http: info.http
       }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, 50);
+      .slice(0, MAX_THIRD_PARTY_HOSTS);
 
     const privacyLinkFound = [...document.querySelectorAll('a')].some((a) => {
       const text = `${a.innerText || ''} ${a.getAttribute('href') || ''}`;

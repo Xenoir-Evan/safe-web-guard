@@ -404,6 +404,34 @@ button {
   margin-top: 3px;
 }
 
+.score-grid {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 12px;
+  flex: 0 0 auto;
+}
+
+.score-grid .score-wrap {
+  min-width: 58px;
+}
+
+.score-grid .score-overall {
+  padding-right: 10px;
+  border-right: 1px solid var(--border);
+}
+
+.score-value.score-small {
+  font-size: 20px;
+}
+
+.score-label {
+  color: var(--accent);
+  font-size: 10px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -440,6 +468,12 @@ button {
 .card-head h2 {
   margin: 0;
   font-size: 13px;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .count-badge {
@@ -493,6 +527,57 @@ button {
 .finding-title {
   font-weight: 700;
   font-size: 12px;
+}
+
+.finding-title-wrap {
+  min-width: 0;
+}
+
+.finding-category {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 2px;
+}
+
+.tracker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tracker-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+
+.tracker-main {
+  min-width: 0;
+}
+
+.tracker-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tracker-hosts {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.tracker-count {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .sev-badge {

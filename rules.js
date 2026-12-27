@@ -1,6 +1,9 @@
 export const TRACKERS = {
   'google-analytics.com': 'Google Analytics',
   'googletagmanager.com': 'Google Tag Manager',
+  'googletagservices.com': 'Google Ads',
+  'googleadservices.com': 'Google Ads',
+  'adservice.google.com': 'Google Ads',
   'doubleclick.net': 'Google DoubleClick',
   'googlesyndication.com': 'Google Ads',
   'connect.facebook.net': 'Meta Pixel',
@@ -19,7 +22,41 @@ export const TRACKERS = {
   'ads-twitter.com': 'X Ads',
   'bat.bing.com': 'Bing Ads',
   'scorecardresearch.com': 'Comscore',
-  'quantserve.com': 'Quantcast'
+  'quantserve.com': 'Quantcast',
+  'cloudflareinsights.com': 'Cloudflare Insights',
+  'mc.yandex.ru': 'Yandex Metrica',
+  'criteo.com': 'Criteo',
+  'criteo.net': 'Criteo',
+  'taboola.com': 'Taboola',
+  'outbrain.com': 'Outbrain'
+};
+
+export const TRACKER_CATEGORIES = {
+  'Google Analytics': '分析统计',
+  'Google Tag Manager': '标签管理',
+  'Google Ads': '广告',
+  'Google DoubleClick': '广告',
+  'Meta Pixel': '广告',
+  'Meta': '社交追踪',
+  '百度统计': '分析统计',
+  'CNZZ 统计': '分析统计',
+  'Umami Analytics': '分析统计',
+  'Hotjar': '行为分析',
+  'Microsoft Clarity': '行为分析',
+  'Segment': '数据平台',
+  'Mixpanel': '行为分析',
+  'Amplitude': '行为分析',
+  'Sentry': '错误监控',
+  'TikTok Pixel': '广告',
+  'X Ads': '广告',
+  'Bing Ads': '广告',
+  'Comscore': '分析统计',
+  'Quantcast': '分析统计',
+  'Cloudflare Insights': '分析统计',
+  'Yandex Metrica': '分析统计',
+  'Criteo': '广告',
+  'Taboola': '广告',
+  'Outbrain': '广告'
 };
 
 export const THIRD_PARTY_LOGIN_RULES = [
