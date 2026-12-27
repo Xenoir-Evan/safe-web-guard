@@ -280,42 +280,13 @@ async function injectWebrtcGuard(tabId) {
   }
 }
 
-const LINK_GUARD_SCRIPT_ID = 'safe-web-link-guard';
+const REMOVED_LINK_GUARD_SCRIPT_ID = 'safe-web-link-guard';
 
-async function syncLinkGuard(settingsArg) {
-  const settings = settingsArg || (await getSettings());
+async function cleanupRemovedLinkGuard() {
   try {
-    const registered = await chrome.scripting
-      .getRegisteredContentScripts({ ids: [LINK_GUARD_SCRIPT_ID] })
-      .catch(() => []);
-    const has = Array.isArray(registered) && registered.length > 0;
-    const shouldRun = Boolean(settings.consent);
-    if (shouldRun && !has) {
-      await chrome.scripting.registerContentScripts([
-        {
-          id: LINK_GUARD_SCRIPT_ID,
-          js: ['content/link-guard.js'],
-          matches: ['http://*/*', 'https://*/*'],
-          runAt: 'document_idle',
-          allFrames: false
-        }
-      ]);
-    } else if (!shouldRun && has) {
-      await chrome.scripting.unregisterContentScripts({ ids: [LINK_GUARD_SCRIPT_ID] });
-    }
+    await chrome.scripting.unregisterContentScripts({ ids: [REMOVED_LINK_GUARD_SCRIPT_ID] });
   } catch (_) {
-    /* host permission may not be granted yet */
-  }
-}
-
-async function injectLinkGuard(tabId) {
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ['content/link-guard.js']
-    });
-  } catch (_) {
-    /* page may be restricted */
+    /* old script may not exist */
   }
 }
 
@@ -395,7 +366,7 @@ async function syncNetworkRules(settingsArg) {
   }
 }
 
-syncLinkGuard().catch(() => {});
+cleanupRemovedLinkGuard().catch(() => {});
 syncNetworkRules().catch(() => {});
 
 function webrtcProbeInPage() {
@@ -563,7 +534,6 @@ async function scanTab(tabId, options = {}) {
   if (settings.blockWebrtc !== false) {
     await injectWebrtcGuard(tabId);
   }
-  await injectLinkGuard(tabId);
 
   let scan;
   try {
@@ -704,16 +674,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await saveSettings(settings);
         ensureWebRequest();
         await syncWebrtcGuard(settings);
-        await syncLinkGuard(settings);
         await syncNetworkRules(settings);
         if (settings.consent) {
           await injectWebrtcGuardIntoActiveTab();
-          try {
-            const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-            if (tab && tab.id) await injectLinkGuard(tab.id);
-          } catch (_) {
-            /* ignore */
-          }
         }
         sendResponse({ ok: true });
         return;
@@ -744,35 +707,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await saveSettings(settings);
         await syncNetworkRules(settings);
         sendResponse({ ok: true, settings });
-        return;
-      }
-
-      case 'LOCAL_LINK_CHECK': {
-        const settings = await getSettings();
-        if (!settings.consent) {
-          sendResponse({ ok: false });
-          return;
-        }
-        const target = normalizeTarget(message.url);
-        if (!target.ok) {
-          sendResponse({ ok: false });
-          return;
-        }
-        const report = await domainReportForHost(target.host, settings, target.protocol);
-        if (!report || !report.ok) {
-          sendResponse({ ok: false });
-          return;
-        }
-        sendResponse({
-          ok: true,
-          host: target.host,
-          rootDomain: target.rootDomain,
-          score: report.score,
-          level: report.level,
-          label: report.label,
-          summary: report.summary,
-          enhancedUsed: Boolean(report.enhancedUsed)
-        });
         return;
       }
 

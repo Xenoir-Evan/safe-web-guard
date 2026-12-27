@@ -17,7 +17,7 @@
   - `storage`：本机设置、历史摘要、环境报告、预检缓存。
   - `sidePanel`：显示侧边栏。
   - `activeTab`：用户点击扩展时读取当前标签页。
-  - `scripting`：在授权后注入扫描/WebRTC 防护/链接提示脚本。
+  - `scripting`：在授权后注入扫描和 WebRTC 防护脚本。
   - `declarativeNetRequest`：可选跟踪域名拦截和 GPC 请求头。
   - 可选 `tabs`、`webRequest`、`http://*/*`、`https://*/*`：首次点击“同意并开启扫描”时再进行权限申请，用于读取当前网页结构和请求域名；不读取请求正文。
 - 商店隐私表单应如实写明：
@@ -41,7 +41,7 @@
 - [ ] `node --check` 通过：background、domain、scoring、sidepanel、content scripts。
 - [ ] `manifest.json` 可被 JSON 解析，version 正确。
 - [ ] headless Edge 加载扩展后 service worker 能启动，无未捕获异常。
-- [ ] 当前网页扫描、网址预检、网络检测、测速、链接悬停、WebRTC 防护、开关设置各跑一遍。
+- [ ] 当前网页扫描、网址预检、网络检测、测速、WebRTC 防护、开关设置各跑一遍。
 - [ ] 默认关闭在线补充查询时，不产生外部 RDAP/URLScan/crt.sh 请求。
 - [ ] 开启“拦截已知跟踪和广告脚本”后，白名单站点能恢复加载；关闭开关后规则被移除。
 - [ ] `git status` 干净；提交中不包含 `.tmp`、zip、密钥、本地路径或个人资料。
