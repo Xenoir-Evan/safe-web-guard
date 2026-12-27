@@ -1,8 +1,8 @@
 # Edge Add-ons Partner Center 提交填写稿
 
 - 扩展：安全上网（Safe Web Guard）
-- 版本：`0.6.2`
-- 上传包：`safe-web-guard-0.6.2-store.zip`
+- 版本：`0.6.3`
+- 上传包：`safe-web-guard-0.6.3-store.zip`
 - 商店：Microsoft Edge Add-ons
 - 注意：字段名称以上传当天 Partner Center 页面实际显示为准；隐私相关回答必须与 `PRIVACY.md` 和实际代码保持一致。
 
@@ -87,7 +87,7 @@
 > 本扩展是默认本地运行的网页风险提示工具。不要求账号或登录；不包含远程代码，不使用 eval，不读取输入框已输入内容、密码、键盘输入或 Cookie。
 >
 > 测试步骤：
-> 1. 在 Edge 加载 `manifest.json`（版本 0.6.2）。
+> 1. 在 Edge 加载 `manifest.json`（版本 0.6.3）。
 > 2. 点击工具栏“安全上网”图标，侧边栏会先显示权限说明；点击“同意并开启扫描”，批准可选权限。
 > 3. 打开任意 HTTPS 网页，查看“当前网页”检查结果、分项风险、没发现的问题和风险详情。
 > 4. 切到“网址预检”，输入 `example.com` 测试本地规则；开启设置里的“在线补充查询”后会查询公开注册信息、公开安全记录和证书，并探测 `https://example.com/`，只发送主域名。

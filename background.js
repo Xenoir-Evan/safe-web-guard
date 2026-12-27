@@ -290,6 +290,26 @@ async function cleanupRemovedLinkGuard() {
   }
 }
 
+async function cleanupOldLinkGuardUI() {
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+      if (!tab || !tab.id || !tab.url || !/^https?:/i.test(tab.url)) continue;
+      chrome.scripting
+        .executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            const oldTip = document.getElementById('safe-web-link-tip-host');
+            if (oldTip) oldTip.remove();
+          }
+        })
+        .catch(() => {});
+    }
+  } catch (_) {
+    /* tabs permission may not be granted */
+  }
+}
+
 const TRACKER_RESOURCE_TYPES = [
   'script',
   'xmlhttprequest',
@@ -367,6 +387,7 @@ async function syncNetworkRules(settingsArg) {
 }
 
 cleanupRemovedLinkGuard().catch(() => {});
+cleanupOldLinkGuardUI().catch(() => {});
 syncNetworkRules().catch(() => {});
 
 function webrtcProbeInPage() {
@@ -675,6 +696,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         ensureWebRequest();
         await syncWebrtcGuard(settings);
         await syncNetworkRules(settings);
+        await cleanupOldLinkGuardUI();
         if (settings.consent) {
           await injectWebrtcGuardIntoActiveTab();
         }

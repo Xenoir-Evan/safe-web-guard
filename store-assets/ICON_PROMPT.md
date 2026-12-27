@@ -15,5 +15,5 @@ text, letters, words, watermark, photo, 3D render, complex background, multiple 
 
 ## 说明
 
-- 已额外生成一个可用的 300×300 图标：`store-assets/icon-300.png`。
+- 已按用户提供的新图生成 300×300 图标：`store-assets/icon-300.png`。
 - 商店提交要求若变化，以上传页面显示尺寸为准；图标保持与侧边栏内 `icons/icon128.png` 同一视觉语言。

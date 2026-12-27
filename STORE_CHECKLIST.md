@@ -5,9 +5,9 @@
 ## 1. 发布包
 
 - 包内根目录必须直接有 `manifest.json`，不能再套一层文件夹。
-- 生成命令见仓库根目录的打包流程；交付包名：`safe-web-guard-0.6.1-store.zip`。
+- 生成命令见仓库根目录的打包流程；交付包名：`safe-web-guard-0.6.3-store.zip`。
 - 包内不包含 `.git`、`.tmp`、本地测试文件、历史 zip、个人配置或任何密钥。
-- 确认 `manifest.json` 的 `version` 为 `0.6.1`，名称和描述与实际功能一致。
+- 确认 `manifest.json` 的 `version` 为 `0.6.3`，名称和描述与实际功能一致。
 
 ## 2. 隐私与权限披露
 
