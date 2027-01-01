@@ -469,6 +469,7 @@ export function evaluateScan(scan = {}, net = null, env = null, settings = {}, d
       passwordFields: counts.password || 0,
       thirdPartyResourceCount,
       thirdPartyHostCount,
+      thirdPartyHostsTop: nonTrackerHosts.slice(0, 8).map((item) => ({ host: item.host, count: item.count })),
       trackerCount: trackers.length,
       trackers,
       externalForms: externalForms.length,

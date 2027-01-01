@@ -1,6 +1,8 @@
+import { uiLanguage, localizeFinding, translateValue } from './i18n.js';
 import { evaluateScan } from './scoring.js';
 import { buildDomainReport, normalizeTarget, getRootDomain } from './domain.js';
 import { TRACKERS } from './rules.js';
+import { parseRulesFile } from './rulefile.js';
 
 const DEFAULT_SETTINGS = {
   consent: false,
@@ -14,7 +16,10 @@ const DEFAULT_SETTINGS = {
   sendGPC: true,
   whitelist: [],
   showRiskWarning: false,
-  language: 'auto'
+  language: 'auto',
+  httpsAutoUpgrade: false,
+  hardeningActive: false,
+  hardeningSnapshot: null
 };
 
 const netByTab = new Map();
@@ -288,6 +293,7 @@ async function injectWebrtcGuard(tabId) {
 
 async function showRiskWarning(tabId, result) {
   try {
+    const lang = uiLanguage((await getSettings()).language);
     await chrome.scripting.executeScript({
       target: { tabId },
       files: ['content/warning.js']
@@ -295,13 +301,14 @@ async function showRiskWarning(tabId, result) {
     await chrome.tabs.sendMessage(tabId, {
       type: 'SAFE_WEB_WARNING',
       data: {
+        lang,
         host: result.host || '',
         title: result.title || '',
         score: result.report.score,
         level: result.report.level,
         label: result.report.label,
-        summary: result.report.summary,
-        findings: (result.report.findings || []).slice(0, 4).map((finding) => ({
+        summary: lang === 'en' ? 'Local rules flagged this page. Verify the domain before sharing any information.' : result.report.summary,
+        findings: (result.report.findings || []).slice(0, 4).map(f => localizeFinding(lang, f)).map((finding) => ({
           title: finding.title,
           severity: finding.severity,
           severityLabel: finding.severityLabel,
@@ -401,6 +408,17 @@ function buildNetworkRules(settings) {
       condition: {
         urlFilter: '*',
         resourceTypes: ALL_RESOURCE_TYPES
+      }
+    });
+  }
+  if (settings.httpsAutoUpgrade) {
+    rules.push({
+      id: 3000,
+      priority: 10,
+      action: { type: 'upgradeScheme' },
+      condition: {
+        urlFilter: 'http://*',
+        resourceTypes: ['main_frame']
       }
     });
   }
@@ -516,13 +534,18 @@ async function pushHistory(result) {
     score: result.report.score,
     level: result.report.level,
     label: result.report.label,
+    securityScore: result.report.scores && result.report.scores.security ? result.report.scores.security.score : null,
+    privacyScore: result.report.scores && result.report.scores.privacy ? result.report.scores.privacy.score : null,
+    trackerCount: result.report.stats ? result.report.stats.trackerCount || 0 : 0,
+    thirdPartyHostCount: result.report.stats ? result.report.stats.thirdPartyHostCount || 0 : 0,
+    networkTotal: result.report.stats ? result.report.stats.networkTotal || 0 : 0,
     time: result.scannedAt,
     findings: (result.report.findings || []).slice(0, 3).map((finding) => ({
       title: finding.title,
       severity: finding.severity
     }))
   });
-  await chrome.storage.local.set({ history: list.slice(0, 20) });
+  await chrome.storage.local.set({ history: list.slice(0, 60) });
 }
 
 async function scanTab(tabId, options = {}) {
@@ -800,9 +823,84 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       }
 
+      case 'APPLY_HARDENING': {
+        const settings = await getSettings();
+        if (!settings.hardeningActive) {
+          settings.hardeningSnapshot = {
+            sendGPC: settings.sendGPC !== false,
+            blockWebrtc: settings.blockWebrtc !== false,
+            blockTrackers: Boolean(settings.blockTrackers),
+            httpsAutoUpgrade: Boolean(settings.httpsAutoUpgrade)
+          };
+        }
+        settings.sendGPC = true;
+        settings.blockWebrtc = true;
+        settings.blockTrackers = true;
+        settings.httpsAutoUpgrade = true;
+        settings.hardeningActive = true;
+        await saveSettings(settings);
+        await syncWebrtcGuard(settings);
+        await syncNetworkRules(settings);
+        if (settings.consent) await injectWebrtcGuardIntoActiveTab();
+        sendResponse({ ok: true, settings });
+        return;
+      }
+
+      case 'UNDO_HARDENING': {
+        const settings = await getSettings();
+        const snapshot = settings.hardeningSnapshot || {};
+        settings.sendGPC = snapshot.sendGPC !== false;
+        settings.blockWebrtc = snapshot.blockWebrtc !== false;
+        settings.blockTrackers = Boolean(snapshot.blockTrackers);
+        settings.httpsAutoUpgrade = Boolean(snapshot.httpsAutoUpgrade);
+        settings.hardeningActive = false;
+        settings.hardeningSnapshot = null;
+        await saveSettings(settings);
+        await syncWebrtcGuard(settings);
+        await syncNetworkRules(settings);
+        if (settings.consent) await injectWebrtcGuardIntoActiveTab();
+        sendResponse({ ok: true, settings });
+        return;
+      }
+
+      case 'SET_HTTPS_AUTO': {
+        const settings = await getSettings();
+        settings.httpsAutoUpgrade = Boolean(message.value);
+        if (settings.hardeningActive) {
+          settings.hardeningActive = false;
+          settings.hardeningSnapshot = null;
+        }
+        await saveSettings(settings);
+        await syncNetworkRules(settings);
+        sendResponse({ ok: true, settings });
+        return;
+      }
+
+      case 'IMPORT_LOCAL_RULES': {
+        const parsed = parseRulesFile(message.data);
+        if (!parsed.ok) {
+          sendResponse({ ok: false, error: parsed.error });
+          return;
+        }
+        const settings = await getSettings();
+        settings.whitelist = parsed.whitelist;
+        settings.splitDomains = parsed.proxyDomains;
+        settings.localBlocklist = parsed.localBlocklist;
+        settings.hardeningActive = false;
+        settings.hardeningSnapshot = null;
+        await saveSettings(settings);
+        await syncNetworkRules(settings);
+        sendResponse({ ok: true, settings, counts: parsed.counts });
+        return;
+      }
+
       case 'SET_BLOCK_WEBRTC': {
         const settings = await getSettings();
         settings.blockWebrtc = Boolean(message.value);
+        if (settings.hardeningActive) {
+          settings.hardeningActive = false;
+          settings.hardeningSnapshot = null;
+        }
         await saveSettings(settings);
         await syncWebrtcGuard(settings);
         if (settings.blockWebrtc && settings.consent) await injectWebrtcGuardIntoActiveTab();
@@ -813,6 +911,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'SET_BLOCK_TRACKERS': {
         const settings = await getSettings();
         settings.blockTrackers = Boolean(message.value);
+        if (settings.hardeningActive) {
+          settings.hardeningActive = false;
+          settings.hardeningSnapshot = null;
+        }
         await saveSettings(settings);
         await syncNetworkRules(settings);
         sendResponse({ ok: true, settings });
@@ -822,6 +924,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'SET_GPC': {
         const settings = await getSettings();
         settings.sendGPC = Boolean(message.value);
+        if (settings.hardeningActive) {
+          settings.hardeningActive = false;
+          settings.hardeningSnapshot = null;
+        }
         await saveSettings(settings);
         await syncNetworkRules(settings);
         sendResponse({ ok: true, settings });

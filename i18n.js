@@ -1,6 +1,16 @@
+import { english } from './english.js';
 // Lightweight UI localization. Dynamic report content keeps its original text
 // unless an explicit translation is available; interface chrome is bilingual.
 const EN = {
+  ...english,
+  '建议：': 'Recommendation: ',
+  '请输入域名或 URL': 'Enter a domain or URL',
+  'URL 格式不正确': 'Invalid URL format',
+  '只支持 http/https 地址': 'Only HTTP and HTTPS URLs are supported',
+  '域名无效': 'Invalid domain',
+  '自动（按地区）': 'Automatic (region)',
+  '严重风险': 'Critical',
+  '安全上网隐私收据': 'Safe Web Guard Privacy Receipt',
   '安全上网': 'Safe Web Guard',
   '本地网页风险检查': 'Local web risk check',
   '重新扫描': 'Rescan',
@@ -139,6 +149,18 @@ const EN = {
   ,'数据平台': 'Data platform'
   ,'错误监控': 'Error monitoring'
   ,'其他': 'Other'
+  ,'一键加固': 'Harden now'
+  ,'撤销加固': 'Undo hardening'
+  ,'已开启 GPC / WebRTC / 追踪器拦截 / HTTPS 升级': 'Enabled: GPC / WebRTC / tracker blocking / HTTPS upgrade'
+  ,'隐私收据': 'Privacy receipt'
+  ,'复制': 'Copy'
+  ,'导出 Markdown': 'Export Markdown'
+  ,'对比当前站点': 'Compare this site'
+  ,'导出历史': 'Export history'
+  ,'HTTP 页面自动尝试升级到 HTTPS（可选）': 'Auto-upgrade HTTP pages to HTTPS (optional)'
+  ,'本地规则文件（可选）': 'Local rules file (optional)'
+  ,'导出规则': 'Export rules'
+  ,'导入规则': 'Import rules'
 };
 
 const originalText = new WeakMap();
@@ -346,53 +368,82 @@ export function localizeFinding(lang, finding) {
   };
 }
 
-function translateValue(value, lang) {
-  if (lang !== 'en') return value;
-  const trimmed = String(value || '').trim();
-  if (!trimmed) return value;
-  if (Object.prototype.hasOwnProperty.call(EN, trimmed)) {
-    return String(value).replace(trimmed, EN[trimmed]);
+export function translateValue(value, lang) {
+  if (lang !== 'en' || typeof value !== 'string') return value;
+  const key = value.trim().replace(/\s+/g, ' ');
+  if (Object.hasOwn(EN, key)) return value.replace(value.trim(), () => EN[key]);
+  if (/^(机房 IP|代理\/VPN|移动网络)( \/ (机房 IP|代理\/VPN|移动网络))+$/.test(key)) {
+    return key.split(' / ').map(part => EN[part]).join(' / ');
   }
-  return value;
+  return value.replace(/^域名已注册约 /, 'Domain age: about ')
+    .replace(/^(\d+|Domain age: about \d+) 年/, '$1 yr')
+    .replace(/(\d+) 个月$/, '$1 mo').replace(/(\d+) 天$/, '$1 days')
+    .replace(/^注册商：/, 'Registrar: ').replace(/^证书签发者：/, 'Issuer: ')
+    .replace(/^HTTPS 首页可访问（(.+)）$/, 'HTTPS homepage reachable ($1)')
+    .replace(/^公开安全记录有 (\d+) 条，未发现恶意标记$/, 'No malicious flags in $1 public records')
+    .replace(/^证书有效期至 (.+)（约剩 (\d+) 天）$/, 'Certificate valid until $1 (~$2 days left)')
+    .replace(/^未发现恶意标记（公开记录 (\d+) 条）$/, 'No malicious flags ($1 public records)')
+    .replace(/^发现恶意标记（公开记录 (\d+) 条）$/, 'Malicious flag found ($1 public records)')
+    .replace(/^失败：/, 'Failed: ').replace(' · 状态 ', ' · Status ')
+    .replace(/^发现的风险（(\d+)）$/, 'Findings ($1)')
+    .replace(/^没发现这些问题（(\d+)）$/, 'Positive indicators ($1)')
+    .replace(/^(\d+) 次$/, '$1×').replace(/^(\d+)分$/, '$1 pts')
+    .replace(/^(低风险|中风险|高风险|严重风险|严重|低|中|高) · /, (_, label) => EN[label] + ' · ')
+    .replace(/(\d+) 项$/, '$1 items')
+    .replace(/^(扫描失败|检查失败|操作失败|授权请求失败|初始化失败|启用失败|查询失败)：/, 'Error: ');
 }
 
-export function resolveLanguage(settingLanguage, navigatorLanguage) {
-  if (settingLanguage === 'en' || settingLanguage === 'zh-CN') return settingLanguage;
-  return String(navigatorLanguage || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+export function resolveLanguage(setting, locale, zone) {
+  if (setting === 'en' || setting === 'zh-CN') return setting;
+  try {
+    const region = new Intl.Locale(locale).region;
+    if (region) return region === 'CN' ? 'zh-CN' : 'en';
+  } catch { /* Missing or unrecognized browser locale. */ }
+  if (zone) return ['Asia/Shanghai', 'Asia/Urumqi', 'Asia/Chongqing', 'PRC'].includes(zone) ? 'zh-CN' : 'en';
+  return /^zh\b/i.test(locale || '') ? 'zh-CN' : 'en';
+}
+
+export function uiLanguage(setting) {
+  return resolveLanguage(setting, globalThis.chrome?.i18n?.getUILanguage?.() || navigator.language,
+    Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
+function localizeNode(node, lang) {
+  if (!node.nodeValue?.trim() || node.parentElement?.closest('#language-toggle, textarea, script')) return;
+  const old = originalText.get(node);
+  const source = old && old.output === node.nodeValue ? old.source : node.nodeValue;
+  const output = translateValue(source, lang);
+  originalText.set(node, { source, output });
+  if (node.nodeValue !== output) node.nodeValue = output;
+}
+
+// Update late status messages without rescanning the full panel on every change.
+export function watchLanguage() {
+  const observer = new MutationObserver(records => {
+    const lang = document.documentElement.lang;
+    for (const record of records) {
+      for (const node of record.type === 'characterData' ? [record.target] : record.addedNodes) {
+        if (node.nodeType === 3) localizeNode(node, lang);
+        else {
+          const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) localizeNode(walker.currentNode, lang);
+        }
+      }
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 }
 
 export function applyStaticLanguage(lang) {
   if (typeof document === 'undefined') return;
-  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  document.documentElement.lang = lang;
+  document.title = translateValue('安全上网', lang);
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  for (const node of nodes) {
-    if (!node.nodeValue || !node.nodeValue.trim()) continue;
-    if (!originalText.has(node)) originalText.set(node, node.nodeValue);
-    if (lang === 'en') {
-      node.nodeValue = translateValue(node.nodeValue, lang);
-    } else {
-      node.nodeValue = originalText.get(node);
-    }
-  }
+  while (walker.nextNode()) localizeNode(walker.currentNode, lang);
   for (const el of document.querySelectorAll('[placeholder], [title], [aria-label]')) {
-    if (!originalAttrs.has(el)) {
-      originalAttrs.set(el, {
-        placeholder: el.getAttribute('placeholder'),
-        title: el.getAttribute('title'),
-        ariaLabel: el.getAttribute('aria-label')
-      });
-    }
-    const orig = originalAttrs.get(el);
-    if (lang === 'en') {
-      if (orig.placeholder) el.setAttribute('placeholder', translateValue(orig.placeholder, lang));
-      if (orig.title) el.setAttribute('title', translateValue(orig.title, lang));
-      if (orig.ariaLabel) el.setAttribute('aria-label', translateValue(orig.ariaLabel, lang));
-    } else {
-      if (orig.placeholder !== null) el.setAttribute('placeholder', orig.placeholder);
-      if (orig.title !== null) el.setAttribute('title', orig.title);
-      if (orig.ariaLabel !== null) el.setAttribute('aria-label', orig.ariaLabel);
-    }
+    if (el.id === 'language-toggle') continue;
+    if (!originalAttrs.has(el)) originalAttrs.set(el, ['placeholder','title','aria-label']
+      .filter(key => el.hasAttribute(key)).map(key => [key, el.getAttribute(key)]));
+    for (const [key, text] of originalAttrs.get(el)) el.setAttribute(key, translateValue(text, lang));
   }
 }

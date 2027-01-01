@@ -14,6 +14,7 @@
     const host = document.createElement('div');
     host.id = HOST_ID;
     const shadow = host.attachShadow({ mode: 'open' });
+    const en = data.lang === 'en';
     const level = data.level || 'high';
     const color = level === 'critical' ? '#a371f7' : level === 'high' ? '#e5534b' : '#d4a72c';
     const findings = Array.isArray(data.findings) ? data.findings : [];
@@ -36,17 +37,17 @@
       </style>
       <div class="backdrop" role="presentation">
         <section class="card" role="dialog" aria-modal="true" aria-labelledby="swg-title">
-          <div class="eyebrow">Safe Web Guard · ${level === 'critical' ? '严重风险' : '高风险'}</div>
-          <h1 id="swg-title">这个页面可能不安全</h1>
+          <div class="eyebrow">Safe Web Guard · ${level === 'critical' ? (en ? 'Critical risk' : '严重风险') : (en ? 'High risk' : '高风险')}</div>
+          <h1 id="swg-title">${en ? 'This page may be unsafe' : '这个页面可能不安全'}</h1>
           <div class="host">${escapeHtml(data.host || '未知站点')}</div>
           <p class="summary">${escapeHtml(data.summary || '本机规则检测到高风险特征，请谨慎提交信息。')}</p>
           ${findings.map((item) => `<div class="finding"><strong>${escapeHtml(item.title || '风险')}（${escapeHtml(item.severityLabel || '提示')}）</strong><br>${escapeHtml(item.advice || '')}</div>`).join('')}
           <div class="actions">
-            <button type="button" id="swg-back" class="primary">返回上一页</button>
-            <button type="button" id="swg-continue">继续访问（仅本次）</button>
-            <button type="button" id="swg-trust">信任此站点并继续</button>
+            <button type="button" id="swg-back" class="primary">${en ? 'Go back' : '返回上一页'}</button>
+            <button type="button" id="swg-continue">${en ? 'Continue once' : '继续访问（仅本次）'}</button>
+            <button type="button" id="swg-trust">${en ? 'Trust this site and continue' : '信任此站点并继续'}</button>
           </div>
-          <div class="note">这是本地规则给出的风险提示，不是安全认证。确认站点可信后再继续；不要在此页面输入密码、验证码或支付信息。</div>
+          <div class="note">${en ? 'This warning is based on local checks. Verify the site before continuing. Do not enter passwords, codes or payment information here.' : '这是本地规则给出的风险提示，不是安全认证。确认站点可信后再继续；不要在此页面输入密码、验证码或支付信息。'}</div>
         </section>
       </div>
     `;

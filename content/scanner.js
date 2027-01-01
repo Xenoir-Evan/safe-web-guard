@@ -183,6 +183,16 @@
     return null;
   }
 
+  function hasVisibleFormControl(form) {
+    return [...form.querySelectorAll('input, textarea, select')].some((el) => {
+      const type = (el.getAttribute('type') || 'text').toLowerCase();
+      if (type === 'hidden' || el.disabled || el.hidden) return false;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      return el.getClientRects().length > 0;
+    });
+  }
+
   function scanDocument() {
     const protocol = location.protocol;
     const host = location.hostname.toLowerCase();
@@ -219,8 +229,9 @@
         actionUrl = null;
       }
       const actionHost = actionUrl ? actionUrl.hostname.toLowerCase() : '';
-      const external = Boolean(actionUrl && actionHost && actionHost !== host);
-      const insecure = Boolean(actionUrl && protocol === 'https:' && actionUrl.protocol === 'http:');
+      const visible = hasVisibleFormControl(form);
+      const external = Boolean(visible && actionUrl && actionHost && actionHost !== host);
+      const insecure = Boolean(visible && actionUrl && protocol === 'https:' && actionUrl.protocol === 'http:');
       forms.push({
         index: formIndex++,
         actionOrigin: actionUrl ? actionUrl.origin : '',

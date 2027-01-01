@@ -21,6 +21,7 @@
         <button id="btn-rescan" class="icon-btn hidden" type="button" title="重新扫描当前页面">
           重新扫描
         </button>
+        <button id="language-toggle" class="icon-btn" type="button" aria-label="English">EN</button>
       </header>
 
       <main id="consentView" class="view">
@@ -108,6 +109,8 @@
             </div>
             <div class="hero-actions">
               <button id="btn-https" class="small-btn hidden" type="button">尝试打开 HTTPS 版本</button>
+              <button id="btn-hardening" class="small-btn primary-small" type="button">一键加固</button>
+              <span id="hardeningStatus" class="status-line compact" role="status"></span>
             </div>
           </section>
 
@@ -128,6 +131,19 @@
             </div>
             <div id="trackerList" class="tracker-list">
               <div class="empty-state">扫描后显示追踪器名称、类别、域名和请求次数。</div>
+            </div>
+          </section>
+
+          <section class="card receipt-card">
+            <div class="card-head">
+              <h2>隐私收据</h2>
+              <div class="card-actions">
+                <button id="btn-receipt-copy" class="text-btn" type="button">复制</button>
+                <button id="btn-export-receipt" class="text-btn" type="button">导出 Markdown</button>
+              </div>
+            </div>
+            <div id="receiptList" class="receipt-list">
+              <div class="empty-state">扫描后生成本页隐私收据：表单数量、第三方域名、追踪器和网络暴露。</div>
             </div>
           </section>
 
@@ -180,8 +196,13 @@
           <section class="card history-card">
             <div class="card-head">
               <h2>最近检查</h2>
-              <button id="btn-clear-history" class="text-btn" type="button">清空</button>
+              <div class="card-actions">
+                <button id="btn-history-compare" class="text-btn" type="button">对比当前站点</button>
+                <button id="btn-export-history" class="text-btn" type="button">导出历史</button>
+                <button id="btn-clear-history" class="text-btn" type="button">清空</button>
+              </div>
             </div>
+            <div id="historyCompare" class="history-compare" aria-live="polite"></div>
             <div id="historyList" class="history-list">
               <div class="empty-state">暂无历史记录。</div>
             </div>
@@ -229,7 +250,7 @@
             <div class="setting-block">
               <label for="sel-language"><strong>界面语言</strong></label>
               <select id="sel-language">
-                <option value="auto">跟随浏览器 / System</option>
+                <option value="auto">自动（按地区）</option>
                 <option value="zh-CN">中文（简体）</option>
                 <option value="en">English</option>
               </select>
@@ -260,6 +281,13 @@
               <span>
                 <strong>向网站发送“不要出售或共享我的信息”信号（GPC）</strong>
                 <small>在请求中加入 Sec-GPC: 1 请求头，表达隐私偏好；部分网站会忽略，不能保证一定生效。</small>
+              </span>
+            </label>
+            <label class="check-row">
+              <input id="chk-https-auto" type="checkbox" />
+              <span>
+                <strong>HTTP 页面自动尝试升级到 HTTPS（可选）</strong>
+                <small>默认关闭。开启后通过本机 declarativeNetRequest 规则尝试把 HTTP 主页面升级到 HTTPS；如果站点不支持 HTTPS，可能导致页面打不开。一键加固会同时开启此项，可撤销。</small>
               </span>
             </label>
             <label class="check-row">
@@ -298,6 +326,15 @@
               <small>只保存在本机；网址预检命中这里列出的域名时，会直接标为严重风险。</small>
             </div>
             <button id="btn-save-blocklist" class="small-btn" type="button">保存黑名单</button>
+            <div class="setting-block">
+              <label><strong>本地规则文件（可选）</strong></label>
+              <div class="button-row">
+                <button id="btn-export-rules" class="small-btn" type="button">导出规则</button>
+                <button id="btn-import-rules" class="small-btn" type="button">导入规则</button>
+              </div>
+              <input id="input-rules-file" class="hidden" type="file" accept=".json,application/json" />
+              <small>只包含白名单、代理域名和本地黑名单；导入前会显示数量并让你确认，不包含历史、环境报告或页面内容。</small>
+            </div>
             <button id="btn-clear-precheck-cache" class="small-btn" type="button">清空预检查询缓存</button>
             <div class="kv-line">
               <span class="kv-key">检查范围</span>
@@ -305,7 +342,7 @@
             </div>
             <div class="kv-line">
               <span class="kv-key">数据保存</span>
-              <span class="kv-val">只保存在本机浏览器里；网页检查最多保留 20 条摘要，网址预检最多缓存 30 个域名的结果 24 小时</span>
+              <span class="kv-val">只保存在本机浏览器里；网页检查最多保留 60 条摘要，网址预检最多缓存 30 个域名的结果 24 小时</span>
             </div>
             <button id="btn-forget" class="danger-btn" type="button">清除授权与本地数据</button>
           </div>
@@ -322,6 +359,7 @@
             <p>4. 如果开启“拦截已知跟踪和广告脚本”，插件会在本机拦截部分统计和广告域名，可能导致个别网站功能异常或显示不完整；你可以关闭开关，或把该网站加入白名单恢复。GPC 请求头只是辅助隐私信号，网站可能忽略，不能保证阻止跟踪或数据共享。“测速”会通过当前代理/VPN 出口向 Cloudflare 测速节点发送约 2–3 MB 测试数据，结果只保存在本机，速度受节点、时间、线路和本地网络影响，不代表任何服务承诺。</p>
             <p>5. 分数、颜色、建议和“没发现的问题”都只是参考信息，不构成法律、安全、投资或交易建议。任何登录、注册、付款、下载、授权第三方账号或提交验证码的操作，都需要你自己再次核对域名、官方渠道和页面内容。</p>
             <p>6. 请勿仅凭本插件的低分在陌生网站输入密码、身份证号、银行卡号、验证码或支付信息。因使用或无法使用本插件造成的任何直接或间接损失，由使用者自行承担；使用本插件即表示理解并接受以上限制。请同时遵守你所在地区的法律法规和目标网站的服务条款。</p>
+            <p>7. 网络环境检查显示的出口 IP、归属地、运营商和出口类型等信息来自本机网络及第三方公开数据库，可能受代理、VPN、运营商或数据库更新影响。个别第三方服务可能根据出口 IP、地区或自身风控显示地区限制或功能异常；这属于该服务的特殊情况，不由本插件控制，也不属于本插件的功能范围，请以对应服务的官方说明为准。</p>
           </div>
         </section>
 

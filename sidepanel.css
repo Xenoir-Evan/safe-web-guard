@@ -365,13 +365,21 @@ button {
 }
 
 .hero-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "grade scores"
+    "summary summary";
+  align-items: start;
+  gap: 6px 12px;
+}
+
+.hero-top > div:first-child {
+  display: contents;
 }
 
 .grade-label {
+  grid-area: grade;
   font-size: 20px;
   font-weight: 800;
   color: var(--accent);
@@ -380,9 +388,12 @@ button {
 }
 
 .grade-summary {
+  grid-area: summary;
   color: #c9d1d9;
-  margin-top: 5px;
+  margin-top: 0;
   font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .score-wrap {
@@ -405,19 +416,20 @@ button {
 }
 
 .score-grid {
+  grid-area: scores;
   display: flex;
   align-items: flex-start;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 8px;
   flex: 0 0 auto;
 }
 
 .score-grid .score-wrap {
-  min-width: 58px;
+  min-width: 50px;
 }
 
 .score-grid .score-overall {
-  padding-right: 10px;
+  padding-right: 8px;
   border-right: 1px solid var(--border);
 }
 
@@ -433,8 +445,8 @@ button {
 }
 
 .chips {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin-top: 10px;
 }
@@ -444,8 +456,12 @@ button {
   background: rgba(0, 0, 0, 0.18);
   color: #c9d1d9;
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 4px 6px;
   font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- cards ---------- */
@@ -1127,4 +1143,138 @@ button {
   * {
     transition: none !important;
   }
+}
+
+@media (max-width: 400px) {
+  .hero {
+    padding: 12px;
+  }
+  .hero-top {
+    gap: 6px 8px;
+  }
+  .grade-label {
+    font-size: 18px;
+  }
+  .score-value {
+    font-size: 26px;
+  }
+  .score-value.score-small {
+    font-size: 18px;
+  }
+  .score-grid {
+    gap: 6px;
+  }
+  .score-grid .score-wrap {
+    min-width: 44px;
+  }
+  .score-grid .score-overall {
+    padding-right: 6px;
+  }
+  .score-unit {
+    font-size: 9px;
+  }
+  .chip {
+    font-size: 10px;
+    padding: 3px 4px;
+  }
+}
+
+@media (max-width: 330px) {
+  .chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- v1.1.0 additions ---------- */
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.primary-small {
+  border-color: var(--accent-border);
+  color: #fff;
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.status-line.compact {
+  margin: 0;
+  font-size: 10px;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+
+.receipt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.receipt-section {
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+
+.receipt-section-title {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+.receipt-line {
+  color: #c9d1d9;
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.history-compare {
+  margin-bottom: 8px;
+}
+
+.compare-box {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #dce7f3;
+}
+
+.compare-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.compare-delta-up {
+  color: #f2cc60;
+}
+
+.compare-delta-down {
+  color: #7ee787;
+}
+
+.topbar { justify-content: flex-start; gap: 6px; }
+.topbar .brand { flex: 1; }
+.topbar .icon-btn { flex: none; min-height: 32px; padding: 6px 8px; }
+#language-toggle { min-width: 40px; color: var(--accent); font-weight: 700; }
+#language-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 359px) {
+  .topbar .brand p { display: none; }
+  .topbar .brand { gap: 5px; }
+  .topbar .brand h1 { font-size: 13px; }
 }

@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "Safe Web Guard"
+  },
+  "extDescription": {
+    "message": "Check page security, privacy exposure, forms and trackers locally. Preview suspicious URLs before opening them."
+  }
+}

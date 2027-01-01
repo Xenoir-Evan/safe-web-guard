@@ -1,4 +1,6 @@
-import { resolveLanguage, applyStaticLanguage, localizeFinding } from './i18n.js';
+import { uiLanguage, translateValue, watchLanguage, applyStaticLanguage, localizeFinding } from './i18n.js';
+import { buildRulesFile, parseRulesFile } from './rulefile.js';
+import { buildIpProfileUrl, classifyExitType, isIpProfileOk } from './exit-profile.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -9,16 +11,23 @@ const state = {
   envReport: null,
   current: null,
   scanning: false,
-  lang: 'zh-CN'
+  lang: 'zh-CN',
+  receiptText: ''
 };
 
 function currentLanguage() {
-  return resolveLanguage(state.settings && state.settings.language, navigator.language);
+  return uiLanguage(state.settings?.language);
 }
 
 function applyLanguage() {
   state.lang = currentLanguage();
   applyStaticLanguage(state.lang);
+  const toggle = $('language-toggle');
+  toggle.textContent = state.lang === 'en' ? '中文' : 'EN';
+  toggle.lang = state.lang === 'en' ? 'zh-CN' : 'en';
+  toggle.title = state.lang === 'en' ? '切换到简体中文' : 'Switch to English';
+  toggle.setAttribute('aria-label', toggle.title);
+  $('sel-language').value = state.settings?.language || 'auto';
 }
 
 const LEVEL_DOT = {
@@ -129,10 +138,13 @@ function syncSettingsUI() {
   if (blockTrackers) blockTrackers.checked = Boolean(state.settings && state.settings.blockTrackers);
   const gpc = $('chk-gpc');
   if (gpc) gpc.checked = !(state.settings && state.settings.sendGPC === false);
+  const httpsAuto = $('chk-https-auto');
+  if (httpsAuto) httpsAuto.checked = Boolean(state.settings && state.settings.httpsAutoUpgrade);
   const warning = $('chk-warning');
   if (warning) warning.checked = Boolean(state.settings && state.settings.showRiskWarning);
   const lang = $('sel-language');
   if (lang) lang.value = (state.settings && state.settings.language) || 'auto';
+  renderHardening();
   updatePrecheckModeBadge();
 }
 
@@ -325,6 +337,7 @@ function renderIdleResult(result) {
   renderDimensions({ dimensions: [] });
   renderPositives({ positives: [] });
   renderTrackers({ trackers: [] });
+  renderReceipt(null);
   renderRiskMarker(null);
   updateWhitelistButton(host);
   applyLanguage();
@@ -348,6 +361,7 @@ function renderReport(result) {
   renderDimensions(report);
   renderPositives(report);
   renderTrackers(report.stats || {});
+  renderReceipt(report);
   renderRiskMarker(report.score);
   renderFindings(report);
 
@@ -365,6 +379,7 @@ function renderReport(result) {
     const map = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
     $('gradeSummary').textContent = `Overall risk: ${map[report.level] || report.level}. Security: ${map[report.scores.security.level] || report.scores.security.level}; Privacy: ${map[report.scores.privacy.level] || report.scores.privacy.level}.`;
   }
+  renderReceipt(report);
 }
 
 function updateWhitelistButton(host) {
@@ -374,6 +389,178 @@ function updateWhitelistButton(host) {
   const inList = host && whitelist.includes(String(host).toLowerCase());
   btn.textContent = inList ? '移出白名单' : '加入白名单';
   btn.dataset.host = host || '';
+}
+
+function formatTime(ts) {
+  if (!ts) return translateValue('未知时间', state.lang);
+  return new Date(ts).toLocaleString(state.lang === 'en' ? 'en-US' : 'zh-CN', { hour12: false });
+}
+
+function downloadText(filename, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function buildReceiptSections(report, result, env) {
+  const stats = report.stats || {};
+  const scores = report.scores || {};
+  const sections = [];
+  sections.push({
+    title: state.lang === 'en' ? 'Page' : '页面',
+    lines: [
+      `${state.lang === 'en' ? 'Host' : '主机'}：${result.host || '未知'}`,
+      `${state.lang === 'en' ? 'Time' : '时间'}：${formatTime(result.scannedAt)}`,
+      `${state.lang === 'en' ? 'Scores' : '评分'}：${report.score ?? '--'}（${translateValue(report.label || '未知', state.lang)}）`,
+      `${state.lang === 'en' ? 'Security' : '安全'}：${scores.security ? scores.security.score : '--'}（${translateValue(scores.security ? scores.security.label : '未计算', state.lang)}）`,
+      `${state.lang === 'en' ? 'Privacy' : '隐私'}：${scores.privacy ? scores.privacy.score : '--'}（${translateValue(scores.privacy ? scores.privacy.label : '未计算', state.lang)}）`
+    ]
+  });
+  sections.push({
+    title: state.lang === 'en' ? 'Form structure' : '表单结构',
+    lines: [
+      `${state.lang === 'en' ? 'Email fields' : '邮箱'}：${stats.emailFields || 0}`,
+      `${state.lang === 'en' ? 'Phone fields' : '手机号'}：${stats.phoneFields || 0}`,
+      `${state.lang === 'en' ? 'Code fields' : '验证码'}：${stats.codeFields || 0}`,
+      `${state.lang === 'en' ? 'Password fields' : '密码'}：${stats.passwordFields || 0}`,
+      state.lang === 'en'
+        ? 'Only field structure is counted; typed values are never read.'
+        : '只统计字段结构，不读取已输入内容。'
+    ]
+  });
+  const thirdParty = Array.isArray(stats.thirdPartyHostsTop) ? stats.thirdPartyHostsTop : [];
+  sections.push({
+    title: state.lang === 'en' ? 'Third-party domains' : '第三方域名',
+    lines: [
+      `${state.lang === 'en' ? 'Count' : '数量'}：${stats.thirdPartyHostCount ?? 0}`,
+      ...(thirdParty.length
+        ? thirdParty.slice(0, 6).map((item) => `${item.host} ×${item.count || 0}`)
+        : [state.lang === 'en' ? 'No non-tracker third-party hosts listed.' : '未列出非跟踪类第三方域名。'])
+    ]
+  });
+  const trackers = Array.isArray(stats.trackers) ? stats.trackers : [];
+  sections.push({
+    title: state.lang === 'en' ? 'Trackers' : '追踪器',
+    lines: trackers.length
+      ? trackers.map((tracker) => `${tracker.name}（${translateValue(tracker.category || '其他', state.lang)}）：${(tracker.hosts || []).join('、') || '未知域名'} ×${tracker.count || 0}`)
+      : [state.lang === 'en' ? 'No known trackers found.' : '未发现已知追踪器。']
+  });
+  const networkLines = [];
+  if (env && env.checkedAt) {
+    networkLines.push(`${state.lang === 'en' ? 'Exit IP' : '出口 IP'}：${env.exitIp || '未知'}`);
+    networkLines.push(`${state.lang === 'en' ? 'WebRTC' : 'WebRTC'}：${(env.webrtcIps || []).join('、') || '无公网候选'}`);
+    networkLines.push(`${state.lang === 'en' ? 'Proxy leak' : '代理泄露'}：${stats.webrtcLeakRelevant ? (state.lang === 'en' ? 'Yes' : '是') : (state.lang === 'en' ? 'No / not applicable' : '否 / 未按代理站点计分')}`);
+    networkLines.push(`${state.lang === 'en' ? 'Latency' : '延迟'}：${env.latencyMs ?? '未知'} ms / ${state.lang === 'en' ? 'jitter' : '抖动'} ${env.jitterMs ?? '未知'} ms`);
+    if (isIpProfileOk(env.ipProfile)) {
+      const profile = env.ipProfile;
+      networkLines.push(
+        `${state.lang === 'en' ? 'IP location' : 'IP 归属'}：${[profile.country, profile.regionName, profile.city].filter(Boolean).join(' / ') || '未知'}`
+      );
+      networkLines.push(`${state.lang === 'en' ? 'ISP' : '运营商'}：${profile.isp || '未知'}`);
+      networkLines.push(`${state.lang === 'en' ? 'Exit type' : '出口类型'}：${translateValue(classifyExitType(profile), state.lang)}`);
+    }
+  } else {
+    networkLines.push(state.lang === 'en' ? 'Network check has not been run on this page.' : '尚未在本页执行网络环境检测。');
+  }
+  sections.push({ title: state.lang === 'en' ? 'Network exposure' : '网络暴露', lines: networkLines });
+  const findings = Array.isArray(report.findings) ? report.findings : [];
+  sections.push({
+    title: state.lang === 'en' ? 'Findings summary' : '发现项摘要',
+    lines: findings.length
+      ? findings.slice(0, 8).map(f => localizeFinding(state.lang, f)).map((finding) => `- ${finding.title || finding.id}（${finding.severityLabel || finding.severity}）`)
+      : [state.lang === 'en' ? 'No risk findings.' : '没有风险发现。']
+  });
+  sections.push({
+    title: state.lang === 'en' ? 'Boundary' : '边界说明',
+    lines: [
+      state.lang === 'en'
+        ? 'Local risk hints only; not antivirus or a security certification. No page content or input values are uploaded.'
+        : '仅为本地风险提示，不是杀毒软件或安全认证；不上传页面内容或输入值。'
+    ]
+  });
+  return sections;
+}
+
+function buildReceiptText(sections) {
+  return [
+    'Safe Web Guard Privacy Receipt',
+    '',
+    ...sections.flatMap((section) => [section.title, ...section.lines, ''])
+  ].join('\n').trim();
+}
+
+function renderReceipt(report) {
+  const list = $('receiptList');
+  if (!list) return;
+  list.textContent = '';
+  state.receiptText = '';
+  if (!report || !state.current) {
+    list.appendChild(el('div', 'empty-state', '扫描后生成本页隐私收据：表单数量、第三方域名、追踪器和网络暴露。'));
+    return;
+  }
+  const sections = buildReceiptSections(report, state.current, state.envReport);
+  state.receiptText = buildReceiptText(sections);
+  for (const section of sections) {
+    const box = el('div', 'receipt-section');
+    box.appendChild(el('div', 'receipt-section-title', section.title));
+    for (const line of section.lines) box.appendChild(el('div', 'receipt-line', line));
+    list.appendChild(box);
+  }
+}
+
+function renderHistoryCompare() {
+  const box = $('historyCompare');
+  if (!box) return;
+  box.textContent = '';
+  const host = state.current && state.current.host;
+  if (!host) return;
+  const items = (state.history || []).filter((item) => item && item.host === host);
+  if (items.length < 2) {
+    box.appendChild(el('div', 'empty-state', state.lang === 'en' ? 'Not enough local history for this site yet.' : '该站点还没有足够的历史记录进行对比。'));
+    return;
+  }
+  const latest = items[0];
+  const previous = items[1];
+  const rows = [
+    [state.lang === 'en' ? 'Overall score' : '综合分', previous.score, latest.score],
+    [state.lang === 'en' ? 'Security score' : '安全分', previous.securityScore, latest.securityScore],
+    [state.lang === 'en' ? 'Privacy score' : '隐私分', previous.privacyScore, latest.privacyScore],
+    [state.lang === 'en' ? 'Trackers' : '追踪器', previous.trackerCount, latest.trackerCount],
+    [state.lang === 'en' ? 'Third-party domains' : '第三方域名', previous.thirdPartyHostCount, latest.thirdPartyHostCount],
+    [state.lang === 'en' ? 'Network requests' : '网络请求', previous.networkTotal, latest.networkTotal]
+  ];
+  const compare = el('div', 'compare-box');
+  compare.appendChild(el('div', 'muted', `${state.lang === 'en' ? 'Compare' : '对比'}：${formatTime(previous.time)} → ${formatTime(latest.time)}`));
+  for (const [label, before, after] of rows) {
+    if (typeof before !== 'number' || typeof after !== 'number') continue;
+    const delta = after - before;
+    const row = el('div', 'compare-row');
+    row.appendChild(el('span', '', label));
+    const deltaText = `${before} → ${after}（${delta >= 0 ? '+' : ''}${delta}）`;
+    row.appendChild(el('span', delta > 0 ? 'compare-delta-up' : delta < 0 ? 'compare-delta-down' : '', deltaText));
+    compare.appendChild(row);
+  }
+  box.appendChild(compare);
+}
+
+function renderHardening() {
+  const btn = $('btn-hardening');
+  const status = $('hardeningStatus');
+  if (!btn) return;
+  const active = Boolean(state.settings && state.settings.hardeningActive);
+  btn.textContent = active ? '撤销加固' : '一键加固';
+  btn.classList.toggle('primary-small', !active);
+  if (status) {
+    status.textContent = active
+      ? '已开启 GPC / WebRTC / 追踪器拦截 / HTTPS 升级'
+      : '';
+  }
 }
 
 function renderResult(result) {
@@ -402,13 +589,14 @@ function renderHistory() {
 
     const main = el('div', 'history-main');
     main.appendChild(el('div', 'history-host', item.host || item.url || '未知站点'));
-    const time = item.time ? new Date(item.time).toLocaleString('zh-CN', { hour12: false }) : '';
+    const time = item.time ? new Date(item.time).toLocaleString(state.lang, { hour12: false }) : '';
     main.appendChild(el('div', 'history-meta', `${item.label || ''} · ${time}`));
     row.appendChild(main);
 
     row.appendChild(el('div', 'history-score', `${item.score ?? '--'}分`));
     list.appendChild(row);
   }
+  renderHistoryCompare();
   applyLanguage();
 }
 
@@ -420,7 +608,7 @@ function renderEnv(report) {
     const p = el(
       'p',
       'muted',
-      '这个插件只能检测浏览器当前出口 IP、网络延迟和 WebRTC 暴露的 IP，无法读取 VPN 的具体协议、系统 DNS 或输入法名称。只有点击按钮才会发起网络检测。'
+      '这个插件可以检测浏览器当前出口 IP、IP 归属与类型、网络延迟和 WebRTC 暴露的 IP，无法读取 VPN 的具体协议、系统 DNS 或输入法名称。只有点击按钮才会发起网络检测；IP 归属查询会把当前出口 IP 发送给 ip-api.com。'
     );
     box.appendChild(p);
     return;
@@ -435,8 +623,18 @@ function renderEnv(report) {
     ['抖动', report.jitterMs !== null && report.jitterMs !== undefined ? `${report.jitterMs} ms` : '未知'],
     ['请求失败', `${report.failCount ?? 0} 次`],
     ['WebRTC 候选', (report.webrtcIps || []).join('、') || '无公网候选'],
-    ['检测时间', new Date(report.checkedAt).toLocaleString('zh-CN', { hour12: false })]
+    ['检测时间', new Date(report.checkedAt).toLocaleString(state.lang, { hour12: false })]
   ];
+  if (isIpProfileOk(report.ipProfile)) {
+    const profile = report.ipProfile;
+    rows.push([
+      'IP 归属',
+      [profile.country, profile.regionName, profile.city].filter(Boolean).join(' / ') || '未知'
+    ]);
+    rows.push(['运营商', profile.isp || '未知']);
+    rows.push(['ASN / 组织', [profile.as, profile.org].filter(Boolean).join(' · ') || '未知']);
+    rows.push(['出口类型', classifyExitType(profile)]);
+  }
   if (report.speedAt) {
     rows.push(['下载速度', report.downloadMbps != null ? `${report.downloadMbps} Mbps` : '失败或未知']);
     rows.push(['上传速度', report.uploadMbps != null ? `${report.uploadMbps} Mbps` : '失败或未知']);
@@ -444,7 +642,7 @@ function renderEnv(report) {
     if (Array.isArray(report.speedErrors) && report.speedErrors.length) {
       rows.push(['测速失败项', [...new Set(report.speedErrors)].join('、')]);
     }
-    rows.push(['测速时间', new Date(report.speedAt).toLocaleString('zh-CN', { hour12: false })]);
+    rows.push(['测速时间', new Date(report.speedAt).toLocaleString(state.lang, { hour12: false })]);
   }
   for (const [key, value] of rows) {
     const line = el('div', 'kv-line');
@@ -482,8 +680,13 @@ function renderEnv(report) {
   } else {
     grid.appendChild(el('div', 'muted', '没有拿到 WebRTC 地址（可能已被拦截，也可能当前网络没有可用地址）。'));
   }
-
+  if (report.ipProfile && !isIpProfileOk(report.ipProfile)) {
+    grid.appendChild(
+      el('div', 'muted', 'IP 归属与出口类型查询失败（可能未授权 http 主机权限，或 ip-api.com 不可用）；不影响出口 IP 与 WebRTC 检测。')
+    );
+  }
   box.appendChild(grid);
+  if (state.current && state.current.report) renderReceipt(state.current.report);
   applyLanguage();
 }
 
@@ -642,6 +845,7 @@ async function onPrecheckClick() {
     if (status) status.textContent = '请输入网址或域名';
     return;
   }
+  state.precheck = null;
   if (btn) {
     btn.disabled = true;
     btn.textContent = '检查中…';
@@ -664,7 +868,8 @@ async function onPrecheckClick() {
       return;
     }
     if (status) status.textContent = res.cached ? '使用本机缓存结果' : '检查完成';
-    renderPrecheckReport(res.report, Boolean(res.cached));
+    state.precheck = [res.report, Boolean(res.cached)];
+    renderPrecheckReport(...state.precheck);
   } catch (error) {
     const message = `检查失败：${error && error.message ? error.message : error}`;
     if (status) status.textContent = message;
@@ -817,7 +1022,7 @@ function onReportFalsePositiveClick() {
     '### 环境',
     `- 扩展版本：v${version}`,
     `- 页面主机：${host}`,
-    `- 综合分：${report.score ?? '--'}（${report.label || '未知'}）`,
+    `- 综合分：${report.score ?? '--'}（${translateValue(report.label || '未知', state.lang)}）`,
     `- 安全风险分：${scores.security ? scores.security.score : '--'}（${scores.security ? scores.security.label : '未知'}）`,
     `- 隐私暴露分：${scores.privacy ? scores.privacy.score : '--'}（${scores.privacy ? scores.privacy.label : '未知'}）`,
     '',
@@ -835,6 +1040,140 @@ function onReportFalsePositiveClick() {
     '&body=' +
     encodeURIComponent(body);
   chrome.tabs.create({ url }).catch(() => {});
+}
+
+async function onHardeningClick() {
+  const active = Boolean(state.settings && state.settings.hardeningActive);
+  try {
+    const res = await send({ type: active ? 'UNDO_HARDENING' : 'APPLY_HARDENING' });
+    if (!res || !res.settings) {
+      showToast('加固设置失败');
+      return;
+    }
+    state.settings = res.settings;
+    syncSettingsUI();
+    await scanActive();
+    showToast(active ? '已撤销加固，恢复之前的开关' : '已开启一键加固：GPC、WebRTC、追踪器拦截、HTTPS 升级');
+  } catch (error) {
+    showToast(`操作失败：${error && error.message ? error.message : error}`);
+  }
+}
+
+async function onCopyReceiptClick() {
+  if (!state.receiptText) {
+    showToast('先扫描当前页面，再复制隐私收据');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(state.receiptText);
+    showToast('隐私收据已复制到剪贴板');
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = state.receiptText;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast('隐私收据已复制到剪贴板');
+    } catch (__) {
+      showToast('复制失败，请手动选择文本');
+    }
+    ta.remove();
+  }
+}
+
+function onExportReceiptClick() {
+  if (!state.receiptText) {
+    showToast('先扫描当前页面，再导出隐私收据');
+    return;
+  }
+  const host = (state.current && state.current.host) || 'unknown';
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  downloadText(`safe-web-guard-receipt-${host}-${stamp}.md`, state.receiptText, 'text/markdown;charset=utf-8');
+  showToast('隐私收据已导出为 Markdown');
+}
+
+function onExportHistoryClick() {
+  const payload = {
+    format: 'safe-web-guard-history',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    history: state.history || []
+  };
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  downloadText(`safe-web-guard-history-${stamp}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  showToast('本地历史已导出为 JSON');
+}
+
+function onHistoryCompareClick() {
+  renderHistoryCompare();
+  const box = $('historyCompare');
+  if (box) box.scrollIntoView({ block: 'nearest' });
+  const host = state.current && state.current.host;
+  if (!host) showToast('先扫描当前页面');
+}
+
+function onExportRulesClick() {
+  const file = buildRulesFile(state.settings || {});
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  downloadText(`safe-web-guard-rules-${stamp}.json`, JSON.stringify(file, null, 2), 'application/json;charset=utf-8');
+  showToast('本地规则已导出');
+}
+
+function onImportRulesClick() {
+  const input = $('input-rules-file');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+}
+
+async function onRulesFileChange(event) {
+  const file = event && event.target && event.target.files ? event.target.files[0] : null;
+  if (!file) return;
+  if (file.size > 1024 * 1024) {
+    showToast('规则文件超过 1 MB，已拒绝');
+    event.target.value = '';
+    return;
+  }
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (_) {
+    showToast('规则文件不是有效 JSON');
+    event.target.value = '';
+    return;
+  }
+  const parsed = parseRulesFile(data);
+  if (!parsed.ok) {
+    showToast(parsed.error);
+    event.target.value = '';
+    return;
+  }
+  const confirmText = state.lang === 'en'
+    ? `Replace local rules? Trusted: ${parsed.counts.whitelist}, proxied: ${parsed.counts.proxyDomains}, blocked: ${parsed.counts.localBlocklist}. Ignored duplicates or invalid entries: ${parsed.counts.invalid}. History, network and page data are unchanged.`
+    : `将导入本地规则：\n白名单 ${parsed.counts.whitelist} 条\n代理域名 ${parsed.counts.proxyDomains} 条\n本地黑名单 ${parsed.counts.localBlocklist} 条\n忽略无效/重复项 ${parsed.counts.invalid} 条\n\n这会覆盖当前的本机规则（不会动历史、环境和页面数据）。继续？`;
+  if (!window.confirm(confirmText)) {
+    event.target.value = '';
+    return;
+  }
+  try {
+    const res = await send({ type: 'IMPORT_LOCAL_RULES', data });
+    if (!res || !res.ok) {
+      showToast(res && res.error ? res.error : '导入失败');
+    } else if (res.settings) {
+      state.settings = res.settings;
+      syncSettingsUI();
+      await scanActive();
+      showToast(state.lang === 'en' ? 'Local rules imported' : `规则已导入：白名单 ${res.counts ? res.counts.whitelist : '?'}，代理 ${res.counts ? res.counts.proxyDomains : '?'}，黑名单 ${res.counts ? res.counts.localBlocklist : '?'}`);
+    }
+  } catch (error) {
+    showToast(`导入失败：${error && error.message ? error.message : error}`);
+  } finally {
+    event.target.value = '';
+  }
 }
 
 async function onForget() {
@@ -907,6 +1246,24 @@ async function fetchTrace() {
   }
 }
 
+async function fetchIpProfile(ip) {
+  if (!ip) return { status: 'fail' };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(buildIpProfileUrl(ip), {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    const data = await response.json();
+    return data && typeof data === 'object' ? data : { status: 'fail' };
+  } catch (_) {
+    return { status: 'fail' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function onEnvCheckClick() {
   if (!hasUsableConsent()) {
     showToast('请先同意授权');
@@ -938,8 +1295,8 @@ async function onEnvCheckClick() {
       }
     }
 
-    const webrtcIps = await probeWebRtc();
     const exitIp = traceMap.ip || '';
+    const [webrtcIps, ipProfile] = await Promise.all([probeWebRtc(), fetchIpProfile(exitIp)]);
     const latencyMs = latencies.length
       ? Math.round(latencies.reduce((sum, value) => sum + value, 0) / latencies.length)
       : null;
@@ -956,7 +1313,8 @@ async function onEnvCheckClick() {
       jitterMs,
       failCount,
       webrtcIps,
-      leak
+      leak,
+      ipProfile
     };
 
     state.envReport = report;
@@ -1060,6 +1418,15 @@ function bindEvents() {
   bind('btn-speed', 'click', onSpeedTestClick);
   bind('btn-forget', 'click', onForget);
   bind('btn-report', 'click', onReportFalsePositiveClick);
+  bind('btn-hardening', 'click', onHardeningClick);
+  bind('btn-receipt-copy', 'click', onCopyReceiptClick);
+  bind('btn-export-receipt', 'click', onExportReceiptClick);
+  bind('btn-export-history', 'click', onExportHistoryClick);
+  bind('btn-history-compare', 'click', onHistoryCompareClick);
+  bind('btn-export-rules', 'click', onExportRulesClick);
+  bind('btn-import-rules', 'click', onImportRulesClick);
+  const rulesFile = $('input-rules-file');
+  if (rulesFile) rulesFile.addEventListener('change', onRulesFileChange);
 
   const auto = $('chk-autoscan');
   if (auto) {
@@ -1082,6 +1449,7 @@ function bindEvents() {
       try {
         const res = await send({ type: 'SET_BLOCK_WEBRTC', value });
         if (res && res.settings) state.settings = res.settings;
+        syncSettingsUI();
         showToast(value ? '已开启 WebRTC 防泄露，刷新网页生效' : '已关闭 WebRTC 防泄露');
       } catch (_) {
         showToast('设置失败');
@@ -1114,6 +1482,7 @@ function bindEvents() {
       try {
         const res = await send({ type: 'SET_BLOCK_TRACKERS', value });
         if (res && res.settings) state.settings = res.settings;
+        syncSettingsUI();
         showToast(value ? '已开启跟踪脚本拦截，刷新网页后生效' : '已关闭跟踪脚本拦截，刷新网页后恢复');
       } catch (_) {
         showToast('设置失败');
@@ -1128,7 +1497,23 @@ function bindEvents() {
       try {
         const res = await send({ type: 'SET_GPC', value });
         if (res && res.settings) state.settings = res.settings;
+        syncSettingsUI();
         showToast(value ? '已开启 GPC 隐私信号' : '已关闭 GPC 隐私信号');
+      } catch (_) {
+        showToast('设置失败');
+      }
+    });
+  }
+
+  const httpsAuto = $('chk-https-auto');
+  if (httpsAuto) {
+    httpsAuto.addEventListener('change', async () => {
+      const value = Boolean(httpsAuto.checked);
+      try {
+        const res = await send({ type: 'SET_HTTPS_AUTO', value });
+        if (res && res.settings) state.settings = res.settings;
+        syncSettingsUI();
+        showToast(value ? '已开启 HTTP 自动尝试升级 HTTPS（刷新页面生效）' : '已关闭 HTTP 自动升级 HTTPS');
       } catch (_) {
         showToast('设置失败');
       }
@@ -1150,24 +1535,24 @@ function bindEvents() {
   }
 
   const languageSelect = $('sel-language');
-  if (languageSelect) {
-    languageSelect.addEventListener('change', async () => {
-      try {
-        const res = await send({ type: 'SET_LANGUAGE', value: languageSelect.value });
-        if (res && res.settings) {
-          state.settings = res.settings;
-          state.lang = currentLanguage();
-        }
-        applyLanguage();
-        renderResult(state.current);
-        renderHistory();
-        renderEnv(state.envReport);
-        showToast(state.lang === 'en' ? 'Language saved' : '界面语言已保存');
-      } catch (_) {
-        showToast('设置失败');
-      }
-    });
+  const toggle = $('language-toggle');
+  async function changeLanguage(value) {
+    toggle.disabled = languageSelect.disabled = true;
+    try {
+      const res = await send({ type: 'SET_LANGUAGE', value });
+      if (!res?.ok || !res.settings) throw new Error('SET_LANGUAGE');
+      state.settings = res.settings;
+      refreshLanguage();
+      showToast('界面语言已保存');
+    } catch (error) {
+      applyLanguage();
+      showToast('设置失败');
+    } finally {
+      toggle.disabled = languageSelect.disabled = false;
+    }
   }
+  languageSelect.addEventListener('change', () => changeLanguage(languageSelect.value));
+  toggle.addEventListener('click', () => changeLanguage(state.lang === 'en' ? 'zh-CN' : 'en'));
 
   bind('btn-tab-scan', 'click', () => switchViewTab('scan'));
   bind('btn-tab-precheck', 'click', () => switchViewTab('precheck'));
@@ -1216,6 +1601,7 @@ function bindEvents() {
     clearPrecheckCache.addEventListener('click', async () => {
       try {
         await send({ type: 'CLEAR_PRECHECK_CACHE' });
+        state.precheck = null;
         const box = $('precheckResult');
         if (box) {
           box.textContent = '';
@@ -1242,6 +1628,18 @@ function bindEvents() {
   }
 }
 
+watchLanguage();
+function refreshLanguage() {
+  applyLanguage();
+  if (state.current) renderResult(state.current);
+  renderHistory();
+  renderEnv(state.envReport);
+  if (state.precheck) renderPrecheckReport(...state.precheck);
+}
+window.addEventListener('languagechange', () => {
+  if (state.settings?.language === 'auto') refreshLanguage();
+});
+applyLanguage();
 bindEvents();
 try {
   send({ type: 'PANEL_OPEN' });

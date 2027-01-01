@@ -10,7 +10,7 @@
 - **混合内容检查**：HTTPS 页面加载 HTTP 资源时告警。
 - **第三方登录识别**：识别页面上的 Google、Apple、Microsoft、微信、QQ 等登录入口。
 - **输入法组合输入探测**：仅能检测本页是否发生中文输入法 composition 事件，不能识别具体输入法。
-- **网络 / VPN 基础自检**：手动点击后检测当前浏览器出口 IP、地区、WARP 标记、延迟、抖动、失败次数，以及 WebRTC 公网候选是否与出口 IP 不一致。
+- **网络 / VPN 基础自检**：手动点击后检测当前浏览器出口 IP、地区、IP 归属/运营商/ASN、机房/代理/移动网络标记、WARP 标记、延迟、抖动、失败次数，以及 WebRTC 公网候选是否与出口 IP 不一致；第三方服务因出口网络或自身风控出现的地区限制属于服务的特殊情况，详见侧边栏“免责声明”。
 - **安全 / 隐私双评分（1.0.0）**：安全风险（传输、表单去向、网络环境、域名）与隐私暴露（表单、第三方资源、追踪器、网络请求、本机环境）分开；综合风险取两者较高值。
 - **四级风险与主题变色**：
   - 绿 = 低风险（0–19 分）
@@ -33,6 +33,10 @@
 - **URL 本地规则增强（1.0.0）**：新增 `@` 混淆、非标准端口、短链接、Punycode/IDN 提示。
 - **性能与按需扫描（1.0.0）**：只在侧边栏打开时自动扫描；限制表单/资源/网络请求统计数量。
 - **中英双语界面（1.0.0）**：设置中切换界面语言；英文界面切换后动态报告若仍有中文，可按后续本地化条目继续补齐。
+- **一键加固（1.1.0）**：同时开启 GPC、WebRTC 防泄露、已知追踪器拦截和 HTTP→HTTPS 自动升级；保存加固前快照，可一键撤销恢复。
+- **隐私收据（1.1.0）**：当前页一键生成本地表单结构、第三方域名、追踪器、网络暴露和发现项摘要；可复制或导出 Markdown。
+- **站点历史对比与报告导出（1.1.0）**：最近 60 条本地摘要；当前站点最近两次扫描可比较综合/安全/隐私分、追踪器、第三方域名和网络请求变化；支持导出历史 JSON。
+- **本地规则导入/导出（1.1.0）**：JSON 规则文件只含白名单、代理域名、本地黑名单；导入前校验格式/版本、显示数量并确认覆盖。
 
 ## 权限与隐私
 
@@ -42,7 +46,7 @@
 
 - `tabs`：读取标签页地址和标题。
 - `webRequest`：观察页面请求域名（只记录域名与次数，不读取请求内容）。
-- `http://*/*`、`https://*/*`：读取网页 DOM 结构；环境检测时访问 `www.cloudflare.com/cdn-cgi/trace`。
+- `http://*/*`、`https://*/*`：读取网页 DOM 结构；环境检测时访问 `www.cloudflare.com/cdn-cgi/trace` 和 `ip-api.com`（只发送当前出口 IP）。
 - `declarativeNetRequest`：仅在你开启“拦截已知跟踪和广告脚本”或 GPC 信号时，在本机动态添加请求规则。
 
 不会做：
@@ -59,15 +63,15 @@
 
 ```powershell
 $node='C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
-& $node --test 'tests\scoring.test.mjs' 'tests\domain.test.mjs' 'tests\version.test.mjs'
+& $node --test 'tests\scoring.test.mjs' 'tests\domain.test.mjs' 'tests\version.test.mjs' 'tests\i18n.test.mjs' 'tests\rulefile.test.mjs'
 ```
 
-- 当前版本：`1.0.0`（见 `CHANGELOG.md`）。
+- 当前仓库版本：`1.1.1`（开发中，尚未提交商店；线上版本与审核状态以 Partner Center 为准）。
 
 ## 纯浏览器扩展的能力边界
 
 - **输入法**：浏览器扩展不能枚举系统安装的输入法，也不能区分讯飞/搜狗/微软；只能根据 `compositionstart` 事件判断当前页面是否发生过输入法组合输入。
-- **VPN**：扩展不能读取 VPN 协议、系统 DNS、PAC 或 VPN 进程，只能检测浏览器当前出口 IP、延迟/抖动、失败次数和 WebRTC 公网候选。
+- **VPN**：扩展不能读取 VPN 协议、系统 DNS、PAC 或 VPN 进程，只能检测浏览器当前出口 IP、IP 归属与类型、延迟/抖动、失败次数和 WebRTC 公网候选；IP 类型来自第三方数据库，可能滞后或误判。
 - **扫描范围**：只扫描当前网页和用户授权访问的网页，不批量爬取“全网”。
 - **黑名单**：不内置云端威胁情报库；只支持本地自定义黑名单，以及用户主动开启的 RDAP / URLScan / crt.sh 公共查询。
 
@@ -90,6 +94,7 @@ Chrome 同理：`chrome://extensions/` → 开发者模式 → 加载已解压�
 ├─ scoring.js             规则评分与四级风险
 ├─ domain.js              域名预检：本地规则、RDAP、URLScan、crt.sh、HTTPS 探测
 ├─ rules.js               追踪器域名、第三方登录规则、等级颜色
+├─ rulefile.js            本地规则 JSON 导入/导出校验
 ├─ sidepanel.html         侧边栏界面
 ├─ sidepanel.css          四色主题与布局
 ├─ sidepanel.js           侧边栏交互、权限请求、环境检测
@@ -97,6 +102,7 @@ Chrome 同理：`chrome://extensions/` → 开发者模式 → 加载已解压�
 ├─ content/webrtc-guard.js 阻止网页 WebRTC 绕过代理
 ├─ content/warning.js     可选高风险警告页
 ├─ i18n.js                界面静态文案双语切换
+├─ RELEASE.md             手工版本与发布检查流程
 ├─ CHANGELOG.md           版本记录
 ├─ tests/                 自动化测试
 └─ icons/                 16/32/48/128 图标
@@ -116,3 +122,6 @@ Chrome 同理：`chrome://extensions/` → 开发者模式 → 加载已解压�
 - 安全说明：[SECURITY.md](SECURITY.md)
 - 上架前检查清单：[STORE_CHECKLIST.md](STORE_CHECKLIST.md)
 - 本项目不包含远程代码，不使用 `eval`，默认只在本机分析；主机权限为可选权限，在线补充查询默认关闭。
+
+### 界面语言
+首次打开时优先按浏览器区域标记选择界面语言，CN 显示简体中文，其他区域显示英文。没有区域标记时参考本机时区，不查询 IP。点击侧栏右上角 EN / 中文立即切换，选择保存在本机。设置中的「自动（按地区）」可恢复默认。浏览器管理页上的扩展名称和简介由浏览器自身的语言设置决定。

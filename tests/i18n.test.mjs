@@ -26,3 +26,14 @@ test('localizeFinding translates known findings and keeps unknown findings intac
   const unknown = { id: 'unknown-test', title: '保留' };
   assert.equal(localizeFinding('en', unknown).title, '保留');
 });
+
+test('automatic defaults use explicit region, then timezone, with saved choice first', () => {
+  assert.equal(resolveLanguage('auto', 'en-CN', 'Europe/London'), 'zh-CN');
+  assert.equal(resolveLanguage('auto', 'zh-Hans-CN', 'UTC'), 'zh-CN');
+  assert.equal(resolveLanguage('auto', 'zh-US', 'Asia/Shanghai'), 'en');
+  assert.equal(resolveLanguage('auto', 'de-DE', 'Europe/Berlin'), 'en');
+  assert.equal(resolveLanguage('auto', 'en', 'Asia/Shanghai'), 'zh-CN');
+  assert.equal(resolveLanguage('auto', 'zh', 'America/Toronto'), 'en');
+  assert.equal(resolveLanguage('en', 'zh-CN', 'Asia/Shanghai'), 'en');
+  assert.equal(resolveLanguage('zh-CN', 'en-US', 'America/New_York'), 'zh-CN');
+});

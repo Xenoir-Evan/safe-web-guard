@@ -17,19 +17,19 @@
 
    ```powershell
    $node='C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
-   & $node --test 'tests\scoring.test.mjs' 'tests\domain.test.mjs' 'tests\version.test.mjs'
+  & $node --test 'tests\scoring.test.mjs' 'tests\domain.test.mjs' 'tests\version.test.mjs' 'tests\i18n.test.mjs' 'tests\rulefile.test.mjs' 'tests\exit-profile.test.mjs'
    ```
 
 6. 检查 JavaScript 语法（PowerShell 示例）：
 
    ```powershell
-   Get-ChildItem background.js, scoring.js, domain.js, rules.js, sidepanel.js, i18n.js, content\*.js |
+  Get-ChildItem background.js, scoring.js, domain.js, rules.js, sidepanel.js, i18n.js, exit-profile.js, content\*.js |
      ForEach-Object { & $node --check $_.FullName }
    ```
 
 7. 构建商店 ZIP，只包含运行所需文件：
    - `manifest.json`
-   - `background.js`、`scoring.js`、`domain.js`、`rules.js`、`i18n.js`
+  - `background.js`、`scoring.js`、`domain.js`、`rules.js`、`i18n.js`、`rulefile.js`、`exit-profile.js`
    - `sidepanel.html`、`sidepanel.css`、`sidepanel.js`
    - `content/scanner.js`、`content/webrtc-guard.js`、`content/warning.js`
    - `icons/icon16.png`、`icon32.png`、`icon48.png`、`icon128.png`
